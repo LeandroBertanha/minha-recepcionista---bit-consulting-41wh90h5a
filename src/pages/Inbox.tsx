@@ -737,6 +737,10 @@ export default function Inbox({
     return <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{msg.body}</p>
   }
 
+  const humanAssumedAt = Date.parse(selectedContact?.human_assumed_at?.replace(' ', 'T') || '')
+  const humanAssumedBy = selectedContact?.human_assumed_by
+  const humanAssumedName = humanAssumedBy === userId ? user?.name || 'Você' : 'Outro atendente'
+
   return (
     <div
       className={cn(
@@ -960,6 +964,12 @@ export default function Inbox({
                   )}
                 </div>
                 <p className="text-[12px] text-zinc-500 truncate mt-0.5">{selectedContact.phone}</p>
+                {humanAssumedBy && Number.isFinite(humanAssumedAt) && (
+                  <p className="text-[12px] text-zinc-500 mt-0.5">
+                    Último atendimento assumido por {humanAssumedName} em{' '}
+                    {format(humanAssumedAt, "dd/MM/yyyy 'às' HH:mm")}
+                  </p>
+                )}
               </div>
 
               <Button

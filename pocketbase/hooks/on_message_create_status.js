@@ -4,7 +4,9 @@ onRecordAfterCreateSuccess((e) => {
     if (contactId) {
       try {
         const contact = $app.findRecordById('whatsapp_contacts', contactId)
-        contact.set('status', 'in_conversation')
+        if (contact.getString('status') !== 'waiting') {
+          contact.set('status', 'in_conversation')
+        }
         contact.set('last_message_at', new Date().toISOString().replace('T', ' '))
         contact.set('last_message', e.record.getString('body'))
         $app.save(contact)
