@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
@@ -35,11 +36,13 @@ async function execute({
   agentConfiguration = {},
   openAiKey = 'server-fixture-key',
   speechResponse = { statusCode: 200, body: new Uint8Array([1, 2, 3, 4]) },
+  textSendError,
 } = {}) {
   const current = record({
     id: 'incoming-richard', direction: 'in', user_id: messageUser,
     organization_id: 'company-1', instance_id: 'richard-instance',
     contact_id: 'richard-contact', body: messageBody, type: messageType,
+    message_id: 'audio-upstream-id',
   })
   const contact = record({ id: 'richard-contact', user_id: 'richard', organization_id: contactOrganization, instance_id: contactInstance, remote_jid: '5511999999999@s.whatsapp.net', agent_paused: false })
   const session = record({ id: 'richard-instance', user_id: 'richard', organization_id: 'company-1', instance_name: 'session-richard' })
@@ -56,6 +59,7 @@ async function execute({
   const calls = []
   const queries = []
   const saves = []
+  const logs = []
   let nextCount = 0
   let handler
   vm.runInNewContext(source, {
@@ -66,7 +70,10 @@ async function execute({
     $filesystem: {
       fileFromBytes: (bytes, name) => ({ name, size: bytes.length }),
     },
-    $security: { randomString: () => 'fixture-id' },
+    $security: {
+      randomString: () => 'fixture-id',
+      sha256: (value) => createHash('sha256').update(value).digest('hex'),
+    },
     $secrets: {
       get: (name) =>
         ({
@@ -89,7 +96,11 @@ async function execute({
       },
       findCollectionByNameOrId: (name) => ({ name }),
       saveNoValidate(row) { saves.push({ ...row.values }) },
-      logger: () => ({ error() {}, info() {}, warn() {} }),
+      logger: () => ({
+        error: (...args) => logs.push(args),
+        info: (...args) => logs.push(args),
+        warn: (...args) => logs.push(args),
+      }),
     },
     $http: {
       send(request) {
@@ -118,13 +129,16 @@ async function execute({
         ) {
           return { statusCode: 201, json: { key: { id: 'ai-audio-provider-id' } } }
         }
-        if (call.url === 'https://evolution.example.test/message/sendText/session-richard') return { statusCode: 201, json: { key: { id: 'ai-provider-id' } } }
+        if (call.url === 'https://evolution.example.test/message/sendText/session-richard') {
+          if (textSendError) throw textSendError
+          return { statusCode: 201, json: { key: { id: 'ai-provider-id' } } }
+        }
         throw new Error('Chamada externa inesperada')
       },
     },
   })
   await handler({ record: current, next: () => { nextCount++ } })
-  return { calls, queries, saves, nextCount }
+  return { calls, queries, saves, nextCount, logs }
 }
 
 for (const [description, fixture] of [
@@ -214,6 +228,20 @@ test('IA não chama o provedor quando o segredo OpenAI não está configurado', 
   assert.equal(result.calls.filter((call) => call.url.includes('/message/sendText/')).length, 0)
   assert.equal(result.saves.length, 0)
   assert.equal(result.nextCount, 1)
+})
+
+test('falha de transporte no envio usa a referência do webhook sem expor a exceção', async () => {
+  const error = new Error('payload privado da Evolution')
+  error.name = 'cabeçalho privado da Evolution'
+  const result = await execute({ textSendError: error })
+
+  assert.equal(result.saves.length, 0)
+  assert.equal(result.nextCount, 1)
+  assert.deepEqual(result.logs, [[
+    'AI response failed', 'request_id',
+    'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
+    'stage', 'evolution_text_send', 'provider', 'openai',
+  ]])
 })
 
 test('transferência humana pausa a conversa e avisa a equipe sem chamar o provedor de IA', async () => {

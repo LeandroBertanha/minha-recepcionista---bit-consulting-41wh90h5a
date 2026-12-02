@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
@@ -293,7 +294,10 @@ test('logout sem associação ativa não chama o provedor', () => {
   assert.equal(result.saves.length, 0)
 })
 
-function webhookHarness() {
+function webhookHarness({
+  mediaResponse = { statusCode: 200, json: { base64: 'AQIDBA==' } },
+  transcriptionResponse = { statusCode: 200, json: { text: 'Áudio transcrito com sucesso' } },
+} = {}) {
   const instances = [
     record({ id: 'leandro-instance', user_id: 'leandro', organization_id: 'company-1', instance_name: 'session-leandro', status: 'connected' }),
     record({ id: 'richard-instance', user_id: 'richard', organization_id: 'company-1', instance_name: 'session-richard', status: 'pending' }),
@@ -301,6 +305,7 @@ function webhookHarness() {
   const contacts = []
   const messages = []
   const httpCalls = []
+  const logs = []
   const saves = []
   const collections = { whatsapp_instances: instances, whatsapp_contacts: contacts, whatsapp_messages: messages }
   let route
@@ -311,7 +316,10 @@ function webhookHarness() {
   }
   vm.runInNewContext(webhookSource, {
     routerAdd: (_method, _path, handler) => { route = handler },
-    console: { info() {}, error() {} },
+    $security: {
+      randomString: () => 'fixture-id',
+      sha256: (value) => createHash('sha256').update(value).digest('hex'),
+    },
     Record: class { constructor(collection) { return record({ id: `new-${++sequence}`, collection: collection.name }) } },
     FormData: TestFormData,
     Uint8Array,
@@ -345,16 +353,19 @@ function webhookHarness() {
         const list = collections[row.values.collection]
         if (list && !list.some((existing) => existing.id === row.id)) list.push(row)
       },
-      logger: () => ({ error() {}, warn() {} }),
+      logger: () => ({
+        error: (...args) => logs.push(args),
+        warn: (...args) => logs.push(args),
+      }),
     },
     $http: {
       send(request) {
         httpCalls.push(request)
         if (request.url.includes('/chat/getBase64FromMediaMessage/')) {
-          return { statusCode: 200, json: { base64: 'AQIDBA==' } }
+          return mediaResponse
         }
         if (request.url === 'https://api.openai.com/v1/audio/transcriptions') {
-          return { statusCode: 200, json: { text: 'Áudio transcrito com sucesso' } }
+          return transcriptionResponse
         }
         throw new Error('Chamada HTTP inesperada')
       },
@@ -368,7 +379,7 @@ function webhookHarness() {
     } }),
     json: (status, body) => ({ status, body }),
   })
-  return { emit, instances, contacts, messages, httpCalls, saves }
+  return { emit, instances, contacts, messages, httpCalls, saves, logs }
 }
 
 test('mesmo contato e mesmo message_id em duas sessões geram históricos independentes', () => {
@@ -408,28 +419,34 @@ test('reenvio do mesmo webhook é deduplicado somente dentro da própria sessão
 test('evento de conexão de Richard não altera o status da instância de Leandro', () => {
   const h = webhookHarness()
   const response = h.emit('session-richard', { event: 'connection.update', data: { state: 'close' } })
+  h.emit('session-richard', { event: 'connection.update', data: { state: 'close' } })
 
   assert.equal(response.status, 200)
   assert.equal(h.instances[0].getString('status'), 'connected')
   assert.equal(h.instances[1].getString('status'), 'disconnected')
   assert.equal(h.contacts.length, 0)
   assert.equal(h.messages.length, 0)
+  assert.deepEqual(h.logs, [[
+    'WhatsApp session went offline', 'request_id', 'wh_fixture-id',
+    'instance_id', 'richard-instance', 'state', 'close',
+  ]])
 })
+
+const audioEvent = {
+  data: {
+    key: {
+      id: 'audio-upstream-id',
+      remoteJid: '5511999999999@s.whatsapp.net',
+      fromMe: false,
+    },
+    pushName: 'Contato de áudio',
+    message: { audioMessage: { mimetype: 'audio/ogg; codecs=opus' } },
+  },
+}
 
 test('webhook baixa, transcreve e protege o áudio antes de acionar a IA', () => {
   const h = webhookHarness()
-  const response = h.emit('session-richard', {
-    messageId: 'audio-upstream-id',
-    data: {
-      key: {
-        id: 'audio-upstream-id',
-        remoteJid: '5511999999999@s.whatsapp.net',
-        fromMe: false,
-      },
-      pushName: 'Contato de áudio',
-      message: { audioMessage: { mimetype: 'audio/ogg; codecs=opus' } },
-    },
-  })
+  const response = h.emit('session-richard', audioEvent)
 
   assert.equal(response.status, 200)
   assert.equal(h.httpCalls.length, 2)
@@ -442,6 +459,36 @@ test('webhook baixa, transcreve e protege o áudio antes de acionar a IA', () =>
   assert.equal(message.getString('type'), 'audio')
   assert.equal(message.getString('body'), 'Áudio transcrito com sucesso')
   assert.deepEqual(message.values.media_file, { name: 'audio.ogg', size: 4 })
+})
+
+test('falha ao baixar a mídia registra o HTTP e omite a resposta privada da Evolution', () => {
+  const h = webhookHarness({
+    mediaResponse: { statusCode: 502, json: { message: 'conteúdo privado da Evolution' } },
+  })
+
+  assert.equal(h.emit('session-richard', audioEvent).status, 200)
+  assert.equal(h.httpCalls.length, 1)
+  assert.equal(h.messages[0].getString('type'), 'audio')
+  assert.deepEqual(h.logs, [[
+    'Evolution media download failed', 'request_id',
+    'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
+    'status', 502,
+  ]])
+})
+
+test('falha na transcrição mantém o áudio original e registra a etapa sem o retorno da OpenAI', () => {
+  const h = webhookHarness({
+    transcriptionResponse: { statusCode: 429, json: { error: 'resposta privada da OpenAI' } },
+  })
+
+  assert.equal(h.emit('session-richard', audioEvent).status, 200)
+  assert.equal(h.messages[0].getString('body'), '')
+  assert.deepEqual(h.messages[0].values.media_file, { name: 'audio.ogg', size: 4 })
+  assert.deepEqual(h.logs, [[
+    'Audio transcription returned no text', 'request_id',
+    'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
+    'status', 429,
+  ]])
 })
 
 test('webhook não autenticado não cria contato, mensagem nem altera conexão', () => {
