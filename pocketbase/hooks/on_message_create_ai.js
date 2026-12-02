@@ -193,16 +193,10 @@ onRecordAfterCreateSuccess(async (e) => {
             response.statusCode,
           )
       }
-    } catch (error) {
+    } catch (_) {
       $app
         .logger()
-        .error(
-          'Human handoff notification transport failed',
-          'request_id',
-          requestId,
-          'error_type',
-          error && error.name ? error.name : 'request_failed',
-        )
+        .error('Human handoff notification transport failed', 'request_id', requestId)
     }
   }
 
@@ -212,9 +206,14 @@ onRecordAfterCreateSuccess(async (e) => {
   const contactId = msg.getString('contact_id')
   const instanceId = msg.getString('instance_id')
   const organizationId = msg.getString('organization_id')
+  const upstreamMessageId = msg.getString('message_id')
+  // Mesmo identificador do webhook, sem registrar o ID da Evolution.
+  const requestId = upstreamMessageId
+    ? 'wa_' + $security.sha256(instanceId + ':' + upstreamMessageId).slice(0, 24)
+    : 'ai_' + $security.randomString(8)
 
   if (!organizationId) {
-    $app.logger().error('Incoming message without organization', 'message_id', msg.id)
+    $app.logger().error('Incoming message without organization', 'request_id', requestId)
     return e.next()
   }
 
@@ -229,7 +228,7 @@ onRecordAfterCreateSuccess(async (e) => {
   ) {
     $app
       .logger()
-      .error('AI message rejected due to WhatsApp session mismatch', 'message_id', msg.id)
+      .error('AI message rejected due to WhatsApp session mismatch', 'request_id', requestId)
     return e.next()
   }
   // 7-Second Message Debounce
@@ -297,14 +296,13 @@ onRecordAfterCreateSuccess(async (e) => {
     $app.saveNoValidate(contact)
   }
 
-  const requestId = 'ai_' + $security.randomString(8)
   const currentBody = msg.getString('body')
   if (currentBody && shouldHandoffImmediately(currentBody, handoff)) {
     contact.set('agent_paused', true)
     contact.set('status', 'waiting')
     $app.saveNoValidate(contact)
     notifyHumanHandoff(handoff, messageInstance.getString('instance_name'), requestId)
-    $app.logger().info('Conversation paused for human handoff', 'contact_id', contact.id)
+    $app.logger().info('Conversation paused for human handoff', 'request_id', requestId)
     return e.next()
   }
 
@@ -325,6 +323,7 @@ onRecordAfterCreateSuccess(async (e) => {
     return e.next()
   }
 
+  let stage = 'completion_prepare'
   try {
     const structuredContext = buildReceptionistContext(configuration)
     const knowledgeContext = loadKnowledgeContext(agent.id, organizationId, sessionUserId)
@@ -452,6 +451,7 @@ onRecordAfterCreateSuccess(async (e) => {
       }
     }
 
+    stage = 'completion_request'
     const completionRes = $http.send({
       url: requestUrl,
       method: 'POST',
@@ -460,6 +460,7 @@ onRecordAfterCreateSuccess(async (e) => {
       timeout: 30,
     })
 
+    stage = 'completion_parse'
     const instance = messageInstance
     const instanceName = instance.getString('instance_name')
 
@@ -492,6 +493,7 @@ onRecordAfterCreateSuccess(async (e) => {
     }
 
     if (reply) {
+      stage = 'delivery_prepare'
       const evoUrl = $secrets.get('EVOLUTION_API_URL')
       const evoKey = $secrets.get('EVOLUTION_API_KEY')
       const evoOrigin = (
@@ -512,6 +514,7 @@ onRecordAfterCreateSuccess(async (e) => {
         let res = null
 
         if (respondWithAudio) {
+          let audioStage = 'speech_synthesis'
           try {
             const speechRes = $http.send({
               url: 'https://api.openai.com/v1/audio/speech',
@@ -538,6 +541,7 @@ onRecordAfterCreateSuccess(async (e) => {
               speechRes.body.length > 0
             ) {
               responseAudioBytes = speechRes.body
+              audioStage = 'evolution_audio_send'
               res = $http.send({
                 url: evoUrlSanitized + '/message/sendWhatsAppAudio/' + instanceName,
                 method: 'POST',
@@ -578,20 +582,21 @@ onRecordAfterCreateSuccess(async (e) => {
                   speechRes.statusCode,
                 )
             }
-          } catch (speechError) {
+          } catch (_) {
             $app
               .logger()
               .warn(
-                'Speech synthesis transport failed; falling back to text',
+                'Audio delivery failed; falling back to text',
                 'request_id',
                 requestId,
-                'error_type',
-                speechError && speechError.name ? speechError.name : 'request_failed',
+                'stage',
+                audioStage,
               )
           }
         }
 
         if (!res) {
+          stage = 'evolution_text_send'
           res = $http.send({
             url: evoUrlSanitized + '/message/sendText/' + instanceName,
             method: 'POST',
@@ -606,6 +611,7 @@ onRecordAfterCreateSuccess(async (e) => {
         }
 
         if (res.statusCode === 200 || res.statusCode === 201) {
+          stage = 'delivery_save'
           let messageId = 'msg_' + $security.randomString(10)
           if (res.json && res.json.key && res.json.key.id) messageId = res.json.key.id
           else if (res.json && res.json.messageId) messageId = res.json.messageId
@@ -657,9 +663,10 @@ onRecordAfterCreateSuccess(async (e) => {
           completionRes.statusCode,
         )
     }
-  } catch (err) {
-    const errorType = err && err.name ? err.name : 'request_failed'
-    $app.logger().error('AI response failed', 'request_id', requestId, 'error_type', errorType)
+  } catch (_) {
+    $app
+      .logger()
+      .error('AI response failed', 'request_id', requestId, 'stage', stage, 'provider', provider)
   }
 
   e.next()

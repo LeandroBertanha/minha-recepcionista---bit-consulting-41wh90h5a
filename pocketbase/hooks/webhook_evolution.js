@@ -1,36 +1,35 @@
 routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
+  let requestId = 'wh_' + $security.randomString(12)
+  let stage = 'request_body'
+  const warn = (message, ...fields) => {
+    $app.logger().warn(message, 'request_id', requestId, ...fields)
+  }
+
   const configuredSecret = $secrets.get('EVOLUTION_WEBHOOK_SECRET') || ''
   const receivedSecret = e.request.header.get('X-Bitzaap-Webhook-Secret') || ''
 
   if (!configuredSecret) {
-    $app.logger().error('Evolution webhook rejected because its secret is not configured')
+    $app.logger().error('Evolution webhook secret not configured', 'request_id', requestId)
     return e.json(503, { ok: false, error: 'Webhook not configured' })
   }
 
   if (receivedSecret !== configuredSecret) {
-    $app.logger().warn('Evolution webhook rejected due to invalid authentication')
+    warn('Evolution webhook rejected due to invalid authentication')
     return e.json(401, { ok: false, error: 'Unauthorized' })
   }
 
-  const body = e.requestInfo().body
-  if (!body) return e.json(200, { ok: true })
-
-  const instanceName = body.instance
-  if (!instanceName) return e.json(200, { ok: true })
-
-  console.info(
-    'Evolution webhook event',
-    body.event || 'unknown',
-    'hasMessage',
-    !!body.data?.message,
-  )
-
   try {
+    const body = e.requestInfo().body
+    const instanceName = body?.instance
+    if (!instanceName) return e.json(200, { ok: true })
+
+    stage = 'instance_lookup'
     const instance = $app.findFirstRecordByData('whatsapp_instances', 'instance_name', instanceName)
     const userId = instance.getString('user_id')
     const organizationId = instance.getString('organization_id')
     if (!organizationId) throw new Error('Instance without organization')
 
+    stage = 'connection_update'
     if (body.event === 'qrcode.updated' || body.event === 'QRCODE_UPDATED') {
       const qr = body.data?.qrcode?.base64 || body.data?.base64
       if (qr && instance.getString('status') !== 'connected') {
@@ -47,14 +46,19 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
         instance.set('qrcode', '')
         $app.saveNoValidate(instance)
       } else if (state === 'close' || state === 'refused') {
+        const wasDisconnected = instance.getString('status') === 'disconnected'
         instance.set('status', 'disconnected')
         instance.set('qrcode', '')
         $app.saveNoValidate(instance)
+        if (!wasDisconnected) {
+          warn('WhatsApp session went offline', 'instance_id', instance.id, 'state', state)
+        }
       }
       return e.json(200, { ok: true })
     }
 
     if (body.event === 'messages.upsert' || body.event === 'MESSAGES_UPSERT') {
+      stage = 'message_parse'
       const msgData = body.data?.message
       if (!msgData) return e.json(200, { ok: true })
 
@@ -64,6 +68,8 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
       const fromMe = body.data?.key?.fromMe
       const messageId = body.data?.key?.id
       if (!messageId) return e.json(200, { ok: true })
+      // Mesmo identificador do hook de resposta, sem registrar o ID da Evolution.
+      requestId = 'wa_' + $security.sha256(instance.id + ':' + String(messageId)).slice(0, 24)
       const pushName = body.data?.pushName || remoteJid.split('@')[0]
 
       // A Evolution pode reenviar o mesmo evento durante reconexões. A
@@ -148,6 +154,7 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
       }
 
       if (type !== 'text') {
+        stage = 'media_download'
         const evoUrl = $secrets.get('EVOLUTION_API_URL')
         const evoKey = $secrets.get('EVOLUTION_API_KEY')
         const evoOrigin = (
@@ -180,29 +187,18 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
             if (ok && mediaRes.json && mediaRes.json.base64) {
               mediaBase64 = mediaRes.json.base64
             } else {
-              let rawBody = ''
-              try {
-                if (mediaRes.body) rawBody = new TextDecoder().decode(mediaRes.body)
-              } catch (_) {}
-              $app
-                .logger()
-                .warn(
-                  'getBase64FromMediaMessage Failed',
-                  'instance',
-                  instanceName,
-                  'statusCode',
-                  mediaRes.statusCode,
-                  'response',
-                  mediaRes.json ? JSON.stringify(mediaRes.json) : rawBody,
-                )
+              warn('Evolution media download failed', 'status', mediaRes.statusCode)
             }
-          } catch (e) {
-            $app.logger().warn('Failed to fetch media base64', 'error', String(e))
+          } catch (_) {
+            warn('Evolution media download transport failed')
           }
+        } else {
+          warn('Evolution media download configuration missing')
         }
       }
 
       if (type === 'audio' && !fromMe && mediaBase64) {
+        stage = 'transcription'
         const openAiKey = $secrets.get('OPENAI_API_KEY') || ''
         if (openAiKey) {
           try {
@@ -233,36 +229,24 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
                 transcriptionRes.json.text
               ) {
                 text = String(transcriptionRes.json.text).trim().slice(0, 12000)
-              } else {
-                $app
-                  .logger()
-                  .warn(
-                    'Audio transcription failed',
-                    'instance',
-                    instanceName,
-                    'statusCode',
-                    transcriptionRes.statusCode,
-                  )
+              }
+              if (!text) {
+                warn('Audio transcription returned no text', 'status', transcriptionRes.statusCode)
               }
             } else if (audioBytes.length > 25 * 1024 * 1024) {
-              $app
-                .logger()
-                .warn('Audio transcription skipped due to size limit', 'instance', instanceName)
+              warn('Audio transcription skipped due to size limit')
+            } else {
+              warn('Audio transcription skipped because the audio is empty')
             }
-          } catch (error) {
-            $app
-              .logger()
-              .warn(
-                'Audio transcription transport failed',
-                'instance',
-                instanceName,
-                'error_type',
-                error && error.name ? error.name : 'request_failed',
-              )
+          } catch (_) {
+            warn('Audio transcription transport failed')
           }
+        } else {
+          warn('Audio transcription credential missing')
         }
       }
 
+      stage = 'contact_save'
       let contact
       try {
         const records = $app.findRecordsByFilter(
@@ -299,6 +283,7 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
       contact.set('last_message_at', new Date().toISOString())
       $app.saveNoValidate(contact)
 
+      stage = 'message_save'
       const msgsCol = $app.findCollectionByNameOrId('whatsapp_messages')
       const msgRecord = new Record(msgsCol)
       msgRecord.set('user_id', userId)
@@ -319,16 +304,17 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
         try {
           const bytes = decodeBase64(mediaBase64)
           msgRecord.set('media_file', $filesystem.fileFromBytes(bytes, fileName || 'media'))
-        } catch (e) {
-          $app.logger().warn('Failed to parse media base64', 'error', String(e))
+        } catch (_) {
+          warn('Failed to prepare the media attachment')
         }
       }
 
       $app.saveNoValidate(msgRecord)
     }
-  } catch (err) {
-    $app.logger().error('Webhook Error', 'error', String(err))
-    console.error('Evolution webhook processing failed', String(err))
+  } catch (_) {
+    $app
+      .logger()
+      .error('Evolution webhook processing failed', 'request_id', requestId, 'stage', stage)
     return e.json(500, { ok: false, error: 'Message processing failed' })
   }
 
