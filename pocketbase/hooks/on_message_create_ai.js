@@ -194,9 +194,7 @@ onRecordAfterCreateSuccess(async (e) => {
           )
       }
     } catch (_) {
-      $app
-        .logger()
-        .error('Human handoff notification transport failed', 'request_id', requestId)
+      $app.logger().error('Human handoff notification transport failed', 'request_id', requestId)
     }
   }
 
