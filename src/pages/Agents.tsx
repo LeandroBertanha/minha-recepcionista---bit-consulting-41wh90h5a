@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Plus, Bot, Pencil, Trash2 } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -7,43 +7,58 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AgentFormSheet } from '@/components/agents/AgentFormSheet'
 import { DeleteAgentDialog } from '@/components/agents/DeleteAgentDialog'
-import { getAiAgents, updateAiAgent } from '@/services/ai_agents'
-import { getInstances } from '@/services/whatsapp'
+import { getAiAgents, updateAiAgent, type AiAgent } from '@/services/ai_agents'
+import { getInstances, type WhatsAppInstance } from '@/services/whatsapp'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 
-export default function Agents() {
+export default function Agents({ organizationId }: { organizationId: string }) {
   const { user } = useAuth()
-  const [agents, setAgents] = useState<any[]>([])
-  const [instances, setInstances] = useState<any[]>([])
+  const userId = user?.id
+  const [agents, setAgents] = useState<AiAgent[]>([])
+  const [instances, setInstances] = useState<WhatsAppInstance[]>([])
   const [isFormOpen, setIsFormOpen] = useState(false)
-  const [selectedAgent, setSelectedAgent] = useState<any>(null)
-  const [agentToDelete, setAgentToDelete] = useState<any>(null)
+  const [selectedAgent, setSelectedAgent] = useState<AiAgent | null>(null)
+  const [agentToDelete, setAgentToDelete] = useState<AiAgent | null>(null)
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
+    if (!userId || !organizationId) return
     try {
-      const [agentsData, instancesData] = await Promise.all([getAiAgents(), getInstances()])
-      setAgents(agentsData)
+      const [agentsData, instancesData] = await Promise.all([
+        getAiAgents(),
+        getInstances(organizationId),
+      ])
+      setAgents(agentsData.filter((agent) => agent.organization_id === organizationId))
       setInstances(instancesData)
     } catch (e) {
       console.error(e)
     }
-  }
+  }, [userId, organizationId])
 
   useEffect(() => {
-    if (user) loadData()
-  }, [user])
+    void loadData()
+  }, [loadData])
 
-  useRealtime('ai_agents', () => loadData(), !!user)
-  useRealtime('whatsapp_instances', () => loadData(), !!user)
+  useRealtime(
+    'ai_agents',
+    () => void loadData(),
+    !!userId && !!organizationId,
+    `${userId || ''}:${organizationId || ''}:legacy-agents`,
+  )
+  useRealtime(
+    'whatsapp_instances',
+    () => void loadData(),
+    !!userId && !!organizationId,
+    `${userId || ''}:${organizationId || ''}:legacy-agents`,
+  )
 
-  const handleToggleActive = async (agent: any, newStatus: boolean) => {
+  const handleToggleActive = async (agent: AiAgent, newStatus: boolean) => {
     try {
       // Optimistic update
       setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, active: newStatus } : a)))
       await updateAiAgent(agent.id, { active: newStatus })
       toast.success(`Agente ${newStatus ? 'ativado' : 'desativado'} com sucesso.`)
-    } catch (error) {
+    } catch {
       // Revert on error
       setAgents((prev) => prev.map((a) => (a.id === agent.id ? { ...a, active: !newStatus } : a)))
       toast.error('Erro ao atualizar status do agente.')
@@ -168,8 +183,19 @@ export default function Agents() {
         )}
       </div>
 
-      <AgentFormSheet open={isFormOpen} onOpenChange={setIsFormOpen} agent={selectedAgent} />
-      <DeleteAgentDialog agent={agentToDelete} onClose={() => setAgentToDelete(null)} />
+      <AgentFormSheet
+        open={isFormOpen}
+        onOpenChange={setIsFormOpen}
+        agent={selectedAgent}
+        organizationId={organizationId}
+        usedInstanceIds={agents.map((agent) => agent.instance_id)}
+        onSaved={loadData}
+      />
+      <DeleteAgentDialog
+        agent={agentToDelete}
+        onDeleted={loadData}
+        onClose={() => setAgentToDelete(null)}
+      />
     </div>
   )
 }
