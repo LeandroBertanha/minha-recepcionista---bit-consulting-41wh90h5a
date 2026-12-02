@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-20T15:09:10.613Z",
+  "generatedAt": "2026-12-02T14:45:33.492Z",
   "collections": [
     {
       "name": "users",
@@ -196,6 +196,18 @@
           "required": true,
           "system": false,
           "collectionRef": "organizations"
+        },
+        {
+          "name": "human_assumed_by",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "human_assumed_at",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
