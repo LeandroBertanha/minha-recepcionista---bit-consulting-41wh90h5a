@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { format } from 'date-fns'
 import { BarChart3, Clock3, Coins, MessageCircle, RefreshCw, UserCheck } from 'lucide-react'
 import {
   getOperationalReport,
+  resolveReportRange,
   type OperationalReport,
   type ReportPeriod,
+  type ReportSelection,
 } from '@/services/operational-indicators'
 
 const panel =
@@ -32,14 +35,16 @@ export function OperationalIndicators({
   organizationId: string
   detailed: boolean
 }) {
-  const [period, setPeriod] = useState<ReportPeriod>(30)
+  const [period, setPeriod] = useState<ReportSelection>(30)
+  const [showCustomPeriod, setShowCustomPeriod] = useState(false)
+  const [dateError, setDateError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [result, setResult] = useState<{
     request: string
     report?: OperationalReport
     error?: string
   } | null>(null)
-  const request = `${organizationId}:${period}:${refresh}`
+  const request = JSON.stringify([organizationId, period, refresh])
   const current = result?.request === request ? result : null
 
   useEffect(() => {
@@ -58,9 +63,24 @@ export function OperationalIndicators({
 
   const report = current?.report
   const totals = report?.totals
-  const peak = report
-    ? Math.max(1, ...report.daily.flatMap((day) => [day.inbound, day.outbound]))
-    : 1
+  const peak =
+    report?.daily.reduce((highest, day) => Math.max(highest, day.inbound, day.outbound), 1) ?? 1
+
+  function applyCustomPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const custom = {
+      startDate: String(fields.get('startDate') ?? ''),
+      endDate: String(fields.get('endDate') ?? ''),
+    }
+    try {
+      resolveReportRange(custom)
+      setDateError('')
+      setPeriod(custom)
+    } catch (error) {
+      setDateError(error instanceof Error ? error.message : 'Confira as datas informadas.')
+    }
+  }
   const cards = totals && [
     {
       label: 'Conversas recebidas',
@@ -109,20 +129,26 @@ export function OperationalIndicators({
           </h2>
           <p className={muted}>
             {report
-              ? `${fullDate.format(report.start)} a ${fullDate.format(report.end)} · Atualizado às ${time.format(report.end)}`
+              ? `${fullDate.format(report.start)} a ${fullDate.format(report.end)} · Atualizado às ${time.format(report.updatedAt)}`
               : 'Dados das sessões da sua conta nesta empresa.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <select
             aria-label="Período dos indicadores"
-            value={period}
-            onChange={(event) => setPeriod(Number(event.target.value) as ReportPeriod)}
+            value={showCustomPeriod || typeof period !== 'number' ? 'custom' : period}
+            onChange={(event) => {
+              const selected = event.target.value
+              setShowCustomPeriod(selected === 'custom')
+              setDateError('')
+              if (selected !== 'custom') setPeriod(Number(selected) as ReportPeriod)
+            }}
             className={control}
           >
             <option value={7}>Últimos 7 dias</option>
             <option value={14}>Últimos 14 dias</option>
             <option value={30}>Últimos 30 dias</option>
+            <option value="custom">Personalizado</option>
           </select>
           <button
             type="button"
@@ -134,6 +160,50 @@ export function OperationalIndicators({
           </button>
         </div>
       </div>
+      {showCustomPeriod && (
+        <form
+          aria-label="Período personalizado"
+          className={panel}
+          onSubmit={applyCustomPeriod}
+          onChange={() => setDateError('')}
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="grid gap-1.5 text-sm font-medium">
+              Data inicial
+              <input
+                name="startDate"
+                type="date"
+                required
+                max={format(new Date(), 'yyyy-MM-dd')}
+                defaultValue={report ? format(report.start, 'yyyy-MM-dd') : undefined}
+                className={`${control} dark:[color-scheme:dark]`}
+              />
+            </label>
+            <label className="grid gap-1.5 text-sm font-medium">
+              Data final
+              <input
+                name="endDate"
+                type="date"
+                required
+                max={format(new Date(), 'yyyy-MM-dd')}
+                defaultValue={report ? format(report.end, 'yyyy-MM-dd') : undefined}
+                className={`${control} dark:[color-scheme:dark]`}
+              />
+            </label>
+            <button
+              type="submit"
+              className="rounded-full bg-[#25d366] px-4 py-2.5 text-sm font-semibold text-black hover:bg-[#1fb859]"
+            >
+              Aplicar período
+            </button>
+          </div>
+          {dateError && (
+            <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-400">
+              {dateError}
+            </p>
+          )}
+        </form>
+      )}
       {!current && (
         <p role="status" className={panel}>
           Carregando indicadores...

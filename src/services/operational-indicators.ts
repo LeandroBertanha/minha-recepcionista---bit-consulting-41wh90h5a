@@ -1,8 +1,12 @@
+import { eachDayOfInterval, endOfDay, isValid, parseISO } from 'date-fns'
 import pb from '@/lib/pocketbase/client'
 import { getOrganizationAgentNames } from './ai_agents'
 import { getInstances } from './whatsapp'
 
 export type ReportPeriod = 7 | 14 | 30
+export type ReportSelection = ReportPeriod | { startDate: string; endDate: string }
+
+type ReportRange = { start: Date; end: Date; updatedAt: Date }
 
 type ReportMessage = {
   instance_id: string
@@ -36,34 +40,48 @@ type Totals = {
   averageReplySeconds: number | null
 }
 
-export type OperationalReport = {
-  start: Date
-  end: Date
+export type OperationalReport = ReportRange & {
   totals: Totals
   daily: { date: Date; inbound: number; outbound: number }[]
   sessions: (Totals & { id: string; name: string; instanceName: string })[]
 }
 
-const reportStart = (period: ReportPeriod, end: Date) =>
-  new Date(end.getFullYear(), end.getMonth(), end.getDate() - period + 1)
+export function resolveReportRange(selection: ReportSelection, now = new Date()): ReportRange {
+  if (typeof selection === 'number') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - selection + 1)
+    return { start, end: now, updatedAt: now }
+  }
+
+  const { startDate, endDate } = selection
+  const isoDay = /^\d{4}-\d{2}-\d{2}$/
+  const start = parseISO(startDate)
+  const lastDay = parseISO(endDate)
+  if (!isoDay.test(startDate) || !isoDay.test(endDate) || !isValid(start) || !isValid(lastDay)) {
+    throw new Error('Informe uma data inicial e uma data final válidas.')
+  }
+  if (start > lastDay) throw new Error('A data final deve ser igual ou posterior à data inicial.')
+  if (lastDay > now) throw new Error('Escolha datas até o dia de hoje.')
+
+  const lastMoment = endOfDay(lastDay)
+  return { start, end: lastMoment > now ? now : lastMoment, updatedAt: now }
+}
 
 const pocketBaseDate = (date: Date) => date.toISOString().replace('T', ' ')
 const timestamp = (date?: string) => Date.parse((date || '').replace(' ', 'T'))
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
 
 export function summarizeOperations(
-  period: ReportPeriod,
-  end: Date,
+  range: ReportRange,
   sessions: ReportSession[],
   messages: ReportMessage[],
   contacts: ReportContact[],
   replyUsage: ReplyUsage[] | null,
 ): OperationalReport {
-  const start = reportStart(period, end)
+  const { start, end } = range
   const startTime = start.getTime()
   const endTime = end.getTime()
-  const daily = Array.from({ length: period }, (_, index) => ({
-    date: new Date(start.getFullYear(), start.getMonth(), start.getDate() + index),
+  const daily = eachDayOfInterval({ start, end }).map((date) => ({
+    date,
     inbound: 0,
     outbound: 0,
   }))
@@ -166,17 +184,18 @@ export function summarizeOperations(
     replySeconds += group.replySeconds
   }
   if (totals.answered) totals.averageReplySeconds = replySeconds / totals.answered
-  return { start, end, totals, daily, sessions: sessionTotals }
+  return { ...range, totals, daily, sessions: sessionTotals }
 }
 
-export async function getOperationalReport(organizationId: string, period: ReportPeriod) {
+export async function getOperationalReport(organizationId: string, selection: ReportSelection) {
   const userId = pb.authStore.record?.id
   if (!userId || !organizationId) throw new Error('Entre na sua conta para acessar os indicadores.')
 
-  const end = new Date()
-  const start = pocketBaseDate(reportStart(period, end))
+  const range = resolveReportRange(selection)
+  const start = pocketBaseDate(range.start)
+  const end = pocketBaseDate(range.end)
   const instances = await getInstances(organizationId)
-  if (!instances.length) return summarizeOperations(period, end, [], [], [], [])
+  if (!instances.length) return summarizeOperations(range, [], [], [], [])
 
   const scopedToSession = 'organization_id = {:organizationId} && instance_id.user_id = {:userId}'
   const [messages, contacts, agents, replyUsage] = await Promise.all([
@@ -185,7 +204,7 @@ export async function getOperationalReport(organizationId: string, period: Repor
         scopedToSession +
           ' && ((sent_at >= {:start} && sent_at <= {:end})' +
           ' || (sent_at = "" && created >= {:start} && created <= {:end}))',
-        { organizationId, userId, start, end: pocketBaseDate(end) },
+        { organizationId, userId, start, end },
       ),
       fields: 'id,instance_id,contact_id,direction,sent_at,created',
       sort: 'created,id',
@@ -203,7 +222,7 @@ export async function getOperationalReport(organizationId: string, period: Repor
           organizationId,
           userId,
           start,
-          end: pocketBaseDate(end),
+          end,
         }),
         fields: 'id,instance_id,created',
         sort: 'created,id',
@@ -212,8 +231,7 @@ export async function getOperationalReport(organizationId: string, period: Repor
   ])
   const names = new Map(agents.map((agent) => [agent.instance_id, agent.name]))
   return summarizeOperations(
-    period,
-    end,
+    range,
     instances.map((instance) => ({ ...instance, receptionist: names.get(instance.id) })),
     messages,
     contacts,
