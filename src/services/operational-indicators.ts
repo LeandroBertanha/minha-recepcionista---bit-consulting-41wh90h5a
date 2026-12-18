@@ -20,6 +20,7 @@ type ReportContact = {
   instance_id: string
   status: string
   human_assumed_at?: string
+  human_resolved_at?: string
 }
 
 type ReplyUsage = {
@@ -34,6 +35,7 @@ type Totals = {
   outbound: number
   conversations: number
   answered: number
+  resolved: number
   assumed: number
   waiting: number
   tokensSpent: number | null
@@ -96,6 +98,7 @@ export function summarizeOperations(
         waiting: 0,
         assumed: 0,
         answered: 0,
+        resolved: 0,
         tokensSpent: 0,
         replySeconds: 0,
         conversations: new Map<string, { firstInbound: number; firstReply?: number }>(),
@@ -141,6 +144,8 @@ export function summarizeOperations(
     if (contact.status === 'waiting') group.waiting++
     const assumed = timestamp(contact.human_assumed_at)
     if (assumed >= startTime && assumed <= endTime) group.assumed++
+    const resolved = timestamp(contact.human_resolved_at)
+    if (resolved >= startTime && resolved <= endTime) group.resolved++
   }
 
   for (const usage of replyUsage ?? []) {
@@ -157,6 +162,7 @@ export function summarizeOperations(
     outbound: group.outbound,
     conversations: group.conversations.size,
     answered: group.answered,
+    resolved: group.resolved,
     assumed: group.assumed,
     waiting: group.waiting,
     tokensSpent: replyUsage === null ? null : group.tokensSpent,
@@ -167,6 +173,7 @@ export function summarizeOperations(
     outbound: 0,
     conversations: 0,
     answered: 0,
+    resolved: 0,
     assumed: 0,
     waiting: 0,
     tokensSpent: replyUsage === null ? null : 0,
@@ -178,6 +185,7 @@ export function summarizeOperations(
     totals.outbound += group.outbound
     totals.conversations += group.conversations.size
     totals.answered += group.answered
+    totals.resolved += group.resolved
     totals.assumed += group.assumed
     totals.waiting += group.waiting
     if (totals.tokensSpent !== null) totals.tokensSpent += group.tokensSpent
@@ -211,7 +219,7 @@ export async function getOperationalReport(organizationId: string, selection: Re
     }),
     pb.collection<ReportContact>('whatsapp_contacts').getFullList({
       filter: pb.filter(scopedToSession, { organizationId, userId }),
-      fields: 'id,instance_id,status,human_assumed_at',
+      fields: 'id,instance_id,status,human_assumed_at,human_resolved_at',
       sort: 'id',
     }),
     getOrganizationAgentNames(organizationId),

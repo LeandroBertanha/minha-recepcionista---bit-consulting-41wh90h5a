@@ -77,3 +77,49 @@ test('mensagem recebida mantém a conversa na fila humana e atualiza a prévia',
   assert.equal(contact.last_message, 'Nova mensagem')
   assert.ok(saved)
 })
+
+test('resolução manual registra o atendente e preserva a auditoria em nova tentativa', async () => {
+  const resolved = await runUpdateRequest(
+    { status: 'waiting', agent_paused: true },
+    { status: 'resolved', human_resolved_by: 'outro', human_resolved_at: '2000-01-01' },
+  )
+
+  assert.equal(resolved.human_resolved_by, 'atendente-autenticado')
+  assert.ok(Date.now() - Date.parse(resolved.human_resolved_at) < 10000)
+  assert.equal(resolved.agent_paused, true)
+
+  const retry = await runUpdateRequest(resolved, {
+    status: 'resolved', human_resolved_by: 'outro', human_resolved_at: '2000-01-01',
+  })
+  assert.equal(retry.human_resolved_by, resolved.human_resolved_by)
+  assert.equal(retry.human_resolved_at, resolved.human_resolved_at)
+
+  const reopened = await runUpdateRequest(resolved, { status: 'in_conversation' })
+  assert.equal(reopened.human_resolved_at, resolved.human_resolved_at)
+})
+
+test('CRM conserva a fila de inatividade e só o atendimento humano confirma resolução', async () => {
+  const inactive = { status: 'in_conversation' }
+  let saved = false
+  vm.runInNewContext(await readHook('crm_cron'), {
+    cronAdd(name, _schedule, handler) {
+      assert.equal(name, 'crm_status_updates')
+      handler()
+    },
+    $app: {
+      runInTransaction(fn) {
+        fn({
+          findRecordsByFilter(collection, filter) {
+            assert.equal(collection, 'whatsapp_contacts')
+            assert.match(filter, /status = 'in_conversation'/)
+            assert.doesNotMatch(filter, /status = 'waiting'/)
+            return [record(inactive)]
+          },
+          save() { saved = true },
+        })
+      },
+    },
+  })
+  assert.equal(inactive.status, 'waiting')
+  assert.ok(saved)
+})

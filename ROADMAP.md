@@ -11,27 +11,30 @@
 ## Alterações desta revisão
 
 - A recepcionista transcreve o áudio recebido e usa a transcrição para responder por texto. A mudança precisa ser conferida no Skip após a implantação.
-- Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. O painel oferece períodos de 7, 14 e 30 dias, volume diário, primeira resposta, atribuições humanas, estado de espera e tokens gastos.
+- Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. Os filtros de 7, 14, 30 dias e período personalizado foram publicados. O painel mostra volume diário, primeira resposta, atribuições humanas, estado de espera e tokens gastos.
+- A caixa de entrada oferece resolução manual. A migração 0022 adiciona a autoria e o horário do último encerramento. O painel usa essa confirmação, e a rotina do CRM deixa de encerrar conversas por inatividade ou falha na classificação.
 - Conhecimento lista as fontes cadastradas e indica quais arquivos têm texto disponível para a IA. Os controles de inclusão ficam na configuração da recepcionista.
 - Equipe mostra o vínculo do usuário com a empresa. Configurações permite alterar o tema.
 
 ## Pendências por prioridade
 
-| Prioridade | Entrega                                          | Condição de aceite                                                                                                                                                 |
-| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| P0         | Validar esta revisão no Skip                     | Aplicar a migração 0021 e conferir o contador em uma sessão autorizada. Verificar que uma rodada de resposta em texto acrescenta um token após o envio confirmado. |
-| P0         | Homologar a fila humana em produção              | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões.                                              |
-| P1         | Confirmar a correlação da IA no Console          | Encontrar o mesmo `request_id` do webhook em uma falha de resposta ou envio simulada com controle.                                                                 |
-| P1         | Validar continuidade da Evolution                | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento.                                                                    |
-| P1         | Registrar resolução, SLA e resultados comerciais | Criar eventos confiáveis de resolução, transferências, agendamentos, vendas e receita. O cron atual pode marcar uma conversa como resolvida sem confirmação.       |
-| P1         | Processar todas as fontes de conhecimento        | Extrair conteúdo de PDF e Word e definir o tratamento de páginas externas. Arquivos armazenados e links cadastrados têm estado próprio na interface.               |
-| P2         | Jornadas e Qualidade                             | Executar fluxos configuráveis, registrar as etapas e permitir revisão com avaliações persistidas.                                                                  |
-| P2         | Gestão de equipe e configurações                 | Implementar gestão de membros, filas, horários, retenção e auditoria com as permissões de cada papel.                                                              |
+| Prioridade | Entrega                                   | Condição de aceite                                                                                                                                   |
+| ---------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0         | Validar consumo em uma sessão autorizada  | A migração 0021 está aplicada. Confirmar que uma rodada de resposta em texto acrescenta um token após o envio confirmado.                            |
+| P0         | Homologar a fila humana em produção       | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões.                                |
+| P1         | Confirmar a correlação da IA no Console   | Encontrar o mesmo `request_id` do webhook em uma falha de resposta ou envio simulada com controle.                                                   |
+| P1         | Validar continuidade da Evolution         | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento.                                                      |
+| P1         | Homologar resolução manual                | Conferir a migração 0022, o fechamento pelo atendente e o total no painel com uma conversa de teste autorizada.                                      |
+| P1         | Registrar SLA e resultados comerciais     | Criar histórico de eventos de resolução e transferências, agendamentos, vendas e receita.                                                            |
+| P1         | Processar todas as fontes de conhecimento | Extrair conteúdo de PDF e Word e definir o tratamento de páginas externas. Arquivos armazenados e links cadastrados têm estado próprio na interface. |
+| P2         | Jornadas e Qualidade                      | Executar fluxos configuráveis, registrar as etapas e permitir revisão com avaliações persistidas.                                                    |
+| P2         | Gestão de equipe e configurações          | Implementar gestão de membros, filas, horários, retenção e auditoria com as permissões de cada papel.                                                |
 
 ## Critérios dos indicadores disponíveis
 
 - Conversas recebidas contam contatos distintos por sessão com entrada registrada no período.
 - Conversas respondidas têm um envio posterior à primeira entrada daquele contato na sessão, dentro do período. O tempo médio usa somente as conversas com resposta.
 - Assumidas conta contatos cuja última atribuição registrada está no período. Em espera mostra o estado atual no CRM.
+- Resoluções confirmadas conta contatos pela data do último encerramento manual registrado. Encerramentos antigos sem essa confirmação ficam fora do total.
 - Tokens gastos é o consumo do produto. Cada rodada de resposta automática aceita para envio registra um token, inclusive quando a resposta tem várias partes. A contagem começa com a ativação do contador.
 - O relatório considera as sessões do login na empresa selecionada. Os períodos seguem o calendário do navegador.

@@ -124,26 +124,17 @@ test('migração oculta a chave da API sem alterar registros', async () => {
   assert.doesNotMatch(migration, /delete|truncate|findRecords|new Record/i)
 })
 
-test('hooks OpenAI usam Responses API sem registrar corpo ou URL sensível', async () => {
-  const [messageHook, crmHook] = await Promise.all([
-    readProjectFile('pocketbase/hooks/on_message_create_ai.js'),
-    readProjectFile('pocketbase/hooks/crm_cron.js'),
-  ])
-
-  for (const source of [messageHook, crmHook]) {
-    assert.match(source, /https:\/\/api\.openai\.com\/v1\/responses/)
-    assert.match(source, /gpt-6-luna/)
-    assert.match(source, /store: false/)
-    assert.doesNotMatch(source, /chat\/completions|gpt-3\.5-turbo|gpt-4o-mini(?=['"])/)
-    assert.doesNotMatch(source, /getString\('api_key'\)/)
-  }
-
+test('respostas da OpenAI usam Responses API sem registrar corpo ou URL sensível', async () => {
+  const messageHook = await readProjectFile('pocketbase/hooks/on_message_create_ai.js')
+  assert.match(messageHook, /https:\/\/api\.openai\.com\/v1\/responses/)
+  assert.match(messageHook, /gpt-6-luna/)
+  assert.match(messageHook, /store: false/)
+  assert.doesNotMatch(messageHook, /chat\/completions|gpt-3\.5-turbo|gpt-4o-mini(?=['"])/)
+  assert.doesNotMatch(messageHook, /getString\('api_key'\)/)
   assert.match(messageHook, /\$secrets\.get\('OPENAI_API_KEY'\)/)
-  assert.match(crmHook, /\$secrets\.get\('OPENAI_API_KEY'\)/)
   assert.doesNotMatch(messageHook, /JSON\.stringify\(completionRes\.json/)
   assert.doesNotMatch(messageHook, /'url',\s*requestUrl/)
   assert.doesNotMatch(messageHook, /Falha na resposta da IA/)
-  assert.doesNotMatch(crmHook, /e\.toString\(\)/)
 })
 
 

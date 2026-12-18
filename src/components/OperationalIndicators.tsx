@@ -1,6 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { format } from 'date-fns'
-import { BarChart3, Clock3, Coins, MessageCircle, RefreshCw, UserCheck } from 'lucide-react'
+import {
+  BarChart3,
+  CircleCheck,
+  Clock3,
+  Coins,
+  MessageCircle,
+  RefreshCw,
+  UserCheck,
+} from 'lucide-react'
 import {
   getOperationalReport,
   resolveReportRange,
@@ -93,6 +101,12 @@ export function OperationalIndicators({
       value: number.format(totals.answered),
       icon: UserCheck,
       note: 'Com envio após a primeira entrada do período',
+    },
+    {
+      label: 'Resoluções confirmadas',
+      value: number.format(totals.resolved),
+      icon: CircleCheck,
+      note: 'Última resolução manual por contato no período',
     },
     {
       label: 'Tempo médio da primeira resposta',
@@ -219,7 +233,7 @@ export function OperationalIndicators({
       )}
       {report && cards && report.sessions.length > 0 && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {cards.map(({ icon: Icon, label, value, note }) => (
               <article key={label} className={panel}>
                 <Icon aria-hidden="true" className="h-5 w-5 text-[#128C7E] dark:text-[#25D366]" />
@@ -304,6 +318,7 @@ export function OperationalIndicators({
                         'Conversas',
                         'Respondidas',
                         'Assumidas',
+                        'Resoluções confirmadas',
                         'Em espera',
                         'Tempo médio',
                         'Tokens gastos',
@@ -326,13 +341,17 @@ export function OperationalIndicators({
                             {row.instanceName}
                           </span>
                         </th>
-                        {[row.conversations, row.answered, row.assumed, row.waiting].map(
-                          (value, index) => (
-                            <td key={index} className="px-2 py-3 tabular-nums">
-                              {number.format(value)}
-                            </td>
-                          ),
-                        )}
+                        {[
+                          row.conversations,
+                          row.answered,
+                          row.assumed,
+                          row.resolved,
+                          row.waiting,
+                        ].map((value, index) => (
+                          <td key={index} className="px-2 py-3 tabular-nums">
+                            {number.format(value)}
+                          </td>
+                        ))}
                         <td className="px-2 py-3">{formatDuration(row.averageReplySeconds)}</td>
                         <td className="px-2 py-3 tabular-nums">
                           {row.tokensSpent === null ? '—' : number.format(row.tokensSpent)}

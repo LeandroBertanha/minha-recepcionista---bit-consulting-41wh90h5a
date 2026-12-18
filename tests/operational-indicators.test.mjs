@@ -50,9 +50,10 @@ test('conta conversas por sessão, associa a primeira resposta e descarta evento
     msg('b', 'b2', 'out', day(18, 12, 1)),
     msg('other-user', 'different', 'in', day(18, 9)),
   ], [
-    { instance_id: 'a', status: 'waiting', human_assumed_at: day(17, 11).toISOString() },
-    { instance_id: 'b', status: 'in_conversation', human_assumed_at: day(11, 10).toISOString() },
-    { instance_id: 'other-user', status: 'waiting', human_assumed_at: day(18, 11).toISOString() },
+    { instance_id: 'a', status: 'waiting', human_assumed_at: day(17, 11).toISOString(), human_resolved_at: day(16, 12).toISOString() },
+    { instance_id: 'b', status: 'in_conversation', human_assumed_at: day(11, 10).toISOString(), human_resolved_at: day(11, 12).toISOString() },
+    { instance_id: 'b', status: 'resolved' },
+    { instance_id: 'other-user', status: 'waiting', human_assumed_at: day(18, 11).toISOString(), human_resolved_at: day(18, 12).toISOString() },
   ], [
     { instance_id: 'a', created: day(18, 10, 8).toISOString() },
     { instance_id: 'b', created: day(11, 23, 59).toISOString() },
@@ -60,13 +61,15 @@ test('conta conversas por sessão, associa a primeira resposta e descarta evento
   ])
 
   assert.deepEqual(JSON.parse(JSON.stringify(report.totals)), {
-    inbound: 4, outbound: 4, conversations: 3, answered: 2, assumed: 1, waiting: 1,
+    inbound: 4, outbound: 4, conversations: 3, answered: 2, resolved: 1, assumed: 1, waiting: 1,
     tokensSpent: 1, averageReplySeconds: 90,
   })
   assert.equal(report.sessions[0].averageReplySeconds, 180)
   assert.equal(report.sessions[0].tokensSpent, 1)
+  assert.equal(report.sessions[0].resolved, 1)
   assert.equal(report.sessions[1].averageReplySeconds, 0)
   assert.equal(report.sessions[1].tokensSpent, 0)
+  assert.equal(report.sessions[1].resolved, 0)
   assert.equal(report.daily.length, 7)
   assert.equal(report.daily[0].date.getDate(), 12)
   assert.equal(report.daily[0].inbound, 1)
