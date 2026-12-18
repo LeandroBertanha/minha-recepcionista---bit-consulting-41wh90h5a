@@ -18,6 +18,11 @@ type ReportContact = {
   human_assumed_at?: string
 }
 
+type ReplyUsage = {
+  instance_id: string
+  created: string
+}
+
 type ReportSession = { id: string; instance_name: string; receptionist?: string }
 
 type Totals = {
@@ -27,6 +32,7 @@ type Totals = {
   answered: number
   assumed: number
   waiting: number
+  tokensSpent: number | null
   averageReplySeconds: number | null
 }
 
@@ -51,6 +57,7 @@ export function summarizeOperations(
   sessions: ReportSession[],
   messages: ReportMessage[],
   contacts: ReportContact[],
+  replyUsage: ReplyUsage[] | null,
 ): OperationalReport {
   const start = reportStart(period, end)
   const startTime = start.getTime()
@@ -71,6 +78,7 @@ export function summarizeOperations(
         waiting: 0,
         assumed: 0,
         answered: 0,
+        tokensSpent: 0,
         replySeconds: 0,
         conversations: new Map<string, { firstInbound: number; firstReply?: number }>(),
       },
@@ -117,6 +125,12 @@ export function summarizeOperations(
     if (assumed >= startTime && assumed <= endTime) group.assumed++
   }
 
+  for (const usage of replyUsage ?? []) {
+    const group = groups.get(usage.instance_id)
+    const sent = timestamp(usage.created)
+    if (group && sent >= startTime && sent <= endTime) group.tokensSpent++
+  }
+
   const sessionTotals = [...groups.values()].map((group) => ({
     id: group.session.id,
     name: group.session.receptionist || 'Sessão sem recepcionista',
@@ -127,6 +141,7 @@ export function summarizeOperations(
     answered: group.answered,
     assumed: group.assumed,
     waiting: group.waiting,
+    tokensSpent: replyUsage === null ? null : group.tokensSpent,
     averageReplySeconds: group.answered ? group.replySeconds / group.answered : null,
   }))
   const totals: Totals = {
@@ -136,6 +151,7 @@ export function summarizeOperations(
     answered: 0,
     assumed: 0,
     waiting: 0,
+    tokensSpent: replyUsage === null ? null : 0,
     averageReplySeconds: null,
   }
   let replySeconds = 0
@@ -146,6 +162,7 @@ export function summarizeOperations(
     totals.answered += group.answered
     totals.assumed += group.assumed
     totals.waiting += group.waiting
+    if (totals.tokensSpent !== null) totals.tokensSpent += group.tokensSpent
     replySeconds += group.replySeconds
   }
   if (totals.answered) totals.averageReplySeconds = replySeconds / totals.answered
@@ -159,10 +176,10 @@ export async function getOperationalReport(organizationId: string, period: Repor
   const end = new Date()
   const start = pocketBaseDate(reportStart(period, end))
   const instances = await getInstances(organizationId)
-  if (!instances.length) return summarizeOperations(period, end, [], [], [])
+  if (!instances.length) return summarizeOperations(period, end, [], [], [], [])
 
   const scopedToSession = 'organization_id = {:organizationId} && instance_id.user_id = {:userId}'
-  const [messages, contacts, agents] = await Promise.all([
+  const [messages, contacts, agents, replyUsage] = await Promise.all([
     pb.collection<ReportMessage>('whatsapp_messages').getFullList({
       filter: pb.filter(
         scopedToSession +
@@ -179,6 +196,19 @@ export async function getOperationalReport(organizationId: string, period: Repor
       sort: 'id',
     }),
     getOrganizationAgentNames(organizationId),
+    pb
+      .collection<ReplyUsage>('ai_reply_usage')
+      .getFullList({
+        filter: pb.filter(scopedToSession + ' && created >= {:start} && created <= {:end}', {
+          organizationId,
+          userId,
+          start,
+          end: pocketBaseDate(end),
+        }),
+        fields: 'id,instance_id,created',
+        sort: 'created,id',
+      })
+      .catch(() => null),
   ])
   const names = new Map(agents.map((agent) => [agent.instance_id, agent.name]))
   return summarizeOperations(
@@ -187,5 +217,6 @@ export async function getOperationalReport(organizationId: string, period: Repor
     instances.map((instance) => ({ ...instance, receptionist: names.get(instance.id) })),
     messages,
     contacts,
+    replyUsage,
   )
 }
