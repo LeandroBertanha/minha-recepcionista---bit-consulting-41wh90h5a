@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import * as dateFns from 'date-fns'
 import ts from 'typescript'
 
 const file = new URL('../src/services/operational-indicators.ts', import.meta.url)
@@ -16,6 +17,7 @@ function loadService({ pb, getInstances, getOrganizationAgentNames } = {}) {
     Date,
     exports,
     require(name) {
+      if (name === 'date-fns') return dateFns
       if (name === '@/lib/pocketbase/client') return { __esModule: true, default: pb }
       if (name === './whatsapp') return { getInstances }
       if (name === './ai_agents') return { getOrganizationAgentNames }
@@ -26,7 +28,7 @@ function loadService({ pb, getInstances, getOrganizationAgentNames } = {}) {
 }
 
 test('conta conversas por sessão, associa a primeira resposta e descarta eventos fora do período', () => {
-  const { summarizeOperations } = loadService()
+  const { resolveReportRange, summarizeOperations } = loadService()
   const day = (date, hour, min = 0) => new Date(2026, 11, date, hour, min)
   const msg = (instance_id, contact_id, direction, sent) => ({
     instance_id, contact_id, direction, sent_at: sent.toISOString(),
@@ -35,7 +37,7 @@ test('conta conversas por sessão, associa a primeira resposta e descarta evento
     { id: 'a', instance_name: 'WhatsApp A', receptionist: 'Bia' },
     { id: 'b', instance_name: 'WhatsApp B', receptionist: 'Lia' },
   ]
-  const report = summarizeOperations(7, day(18, 12), sessions, [
+  const report = summarizeOperations(resolveReportRange(7, day(18, 12)), sessions, [
     msg('a', 'same-contact', 'in', day(11, 23, 59)),
     msg('a', 'same-contact', 'out', day(18, 10)),
     msg('a', 'same-contact', 'in', day(18, 10, 5)),
@@ -130,4 +132,69 @@ test('falha ao consultar consumo não exibe zero nem descarta os demais indicado
   assert.equal(report.totals.waiting, 1)
   assert.equal(report.totals.tokensSpent, null)
   assert.equal(report.sessions[0].tokensSpent, null)
+})
+
+test('período personalizado inclui o primeiro e o último instante do dia nas mesmas consultas', async () => {
+  const requests = new Map()
+  const start = new Date(2024, 1, 28)
+  const end = new Date(2024, 2, 1, 23, 59, 59, 999)
+  const events = [
+    new Date(start.getTime() - 1),
+    start,
+    end,
+    new Date(end.getTime() + 1),
+  ]
+  const { getOperationalReport } = loadService({
+    pb: {
+      authStore: { record: { id: 'owner' } },
+      filter: (_expression, params) => params,
+      collection: (name) => ({
+        async getFullList({ filter }) {
+          requests.set(name, filter)
+          if (name === 'whatsapp_contacts') return []
+          return events.map((date) => ({
+            instance_id: 'mine',
+            contact_id: 'contact',
+            direction: 'in',
+            created: date.toISOString(),
+          }))
+        },
+      }),
+    },
+    getInstances: async () => [{ id: 'mine', instance_name: 'WhatsApp' }],
+    getOrganizationAgentNames: async () => [],
+  })
+  const report = await getOperationalReport('company', {
+    startDate: '2024-02-28',
+    endDate: '2024-03-01',
+  })
+
+  assert.equal(report.start.getTime(), start.getTime())
+  assert.equal(report.end.getTime(), end.getTime())
+  assert.equal(report.daily.map(({ date }) => date.getDate()).join(','), '28,29,1')
+  assert.equal(report.totals.inbound, 2)
+  assert.equal(report.totals.tokensSpent, 2)
+  assert.deepEqual(requests.get('whatsapp_messages'), requests.get('ai_reply_usage'))
+  assert.equal(requests.get('ai_reply_usage').start, start.toISOString().replace('T', ' '))
+  assert.equal(requests.get('ai_reply_usage').end, end.toISOString().replace('T', ' '))
+})
+
+test('período de um dia aceita hoje e rejeita datas inválidas, invertidas ou futuras', () => {
+  const { resolveReportRange } = loadService()
+  const now = new Date(2026, 11, 18, 12)
+  const range = resolveReportRange({ startDate: '2026-12-18', endDate: '2026-12-18' }, now)
+  assert.equal(range.start.getTime(), new Date(2026, 11, 18).getTime())
+  assert.equal(range.end, now)
+  assert.throws(
+    () => resolveReportRange({ startDate: '2026-11-31', endDate: '2026-12-18' }, now),
+    /datas?|válidas/,
+  )
+  assert.throws(
+    () => resolveReportRange({ startDate: '2026-12-18', endDate: '2026-12-17' }, now),
+    /igual ou posterior/,
+  )
+  assert.throws(
+    () => resolveReportRange({ startDate: '2026-12-18', endDate: '2026-12-19' }, now),
+    /até o dia de hoje/,
+  )
 })
