@@ -1,35 +1,36 @@
-# Roadmap - AI Recepcionista
+# Roadmap do AI Recepcionista
 
-Atualizado em 12 de novembro de 2026.
+## Operação entregue
 
-## Concluído
+- Autenticação, acesso por empresa, papéis e isolamento das sessões por login.
+- WhatsApp na Evolution API do Railway, com pareamento, reconexão, envio, recebimento e histórico. Funcionamento confirmado por Leandro.
+- Recepcionistas com prompt, modelos, simulador, contatos restritos e regras de transferência humana.
+- Fila Precisa de você e registro de quem assumiu e quando. A migração 0020 e os hooks estão no Skip Cloud. O fluxo teve aceite local de QA.
+- Observabilidade com `request_id` no Console do Skip. Uma requisição ao webhook sem credenciais foi rejeitada e registrou o identificador. A conferência da correlação no fluxo da IA segue aberta.
 
-- autenticação e papéis por empresa;
-- temas claro e escuro com a identidade visual do produto;
-- Evolution API conectada ao Skip Cloud;
-- envio, recebimento e histórico do WhatsApp em produção;
-- isolamento de instância, QR Code, contatos e mensagens por login;
-- versão `0.0.42` publicada no domínio operacional;
-- código sincronizado com o GitHub e cobertura automatizada do isolamento.
+## Alterações desta revisão
 
-## Em andamento — estabilização `0.0.43`
+- A recepcionista transcreve o áudio recebido e usa a transcrição para responder por texto. A mudança precisa ser conferida no Skip após a implantação.
+- Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. O painel oferece períodos de 7, 14 e 30 dias, volume diário, primeira resposta, atribuições humanas, estado de espera e exportação CSV.
+- Conhecimento lista as fontes cadastradas e indica quais arquivos têm texto disponível para a IA. Os controles de inclusão ficam na configuração da recepcionista.
+- Equipe mostra o vínculo do usuário com a empresa. Configurações permite alterar o tema.
 
-- reduzir erros transitórios de realtime durante trocas de tela;
-- tornar falhas da Evolution rastreáveis por identificador de correlação, sem expor dados;
-- garantir idempotência completa do webhook antes de baixar mídia ou atualizar contato;
-- monitorar instâncias que permanecem desconectadas ou conectando;
-- manter testes, build, lint e formatação dos arquivos alterados aprovados antes do Preview.
+## Pendências por prioridade
 
-## Aguardando dependência externa
+| Prioridade | Entrega | Condição de aceite |
+| --- | --- | --- |
+| P0 | Validar esta revisão no Skip | Enviar áudio de teste após o deploy e receber resposta em texto. Conferir contagens e CSV com dados de uma sessão autorizada. |
+| P0 | Homologar a fila humana em produção | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões. |
+| P1 | Confirmar a correlação da IA no Console | Encontrar o mesmo `request_id` do webhook em uma falha de resposta ou envio simulada com controle. |
+| P1 | Validar continuidade da Evolution | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento. |
+| P1 | Registrar resolução, SLA e resultados comerciais | Criar eventos confiáveis de resolução, transferências, agendamentos, vendas e receita. O cron atual pode marcar uma conversa como resolvida sem confirmação. |
+| P1 | Processar todas as fontes de conhecimento | Extrair conteúdo de PDF e Word e definir o tratamento de páginas externas. Arquivos armazenados e links cadastrados têm estado próprio na interface. |
+| P2 | Jornadas e Qualidade | Executar fluxos configuráveis, registrar as etapas e permitir revisão com avaliações persistidas. |
+| P2 | Gestão de equipe e configurações | Implementar gestão de membros, filas, horários, retenção e auditoria com as permissões de cada papel. |
 
-- finalizar a emissão do certificado de `airecepcionista.com.br`;
-- validar HTTPS e redirecionamentos do novo domínio;
-- substituir o domínio operacional somente após a validação completa.
+## Critérios dos indicadores disponíveis
 
-## Fora do roadmap atual
-
-- teste manual de uma conta adicional de WhatsApp.
-
-A retirada do teste manual não reduz as regras nem os testes automatizados de isolamento entre
-usuários. A atividade poderá voltar ao roadmap quando houver disponibilidade para o pareamento de
-outro aparelho.
+- Conversas recebidas contam contatos distintos por sessão com entrada registrada no período.
+- Conversas respondidas têm um envio posterior à primeira entrada daquele contato na sessão, dentro do período. O tempo médio usa somente as conversas com resposta.
+- Assumidas conta contatos cuja última atribuição registrada está no período. Em espera mostra o estado atual no CRM.
+- O relatório considera as sessões do login na empresa selecionada. Os períodos seguem o calendário do navegador.

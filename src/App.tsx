@@ -5,6 +5,8 @@ import pb from './lib/pocketbase/client'
 import { AgentFormSheet } from './components/agents/AgentFormSheet'
 import { AgentWorkspaceDialog } from './components/agents/AgentWorkspaceDialog'
 import { Toaster } from './components/ui/toaster'
+import { KnowledgeView } from './components/KnowledgeView'
+import { OperationalIndicators } from './components/OperationalIndicators'
 import { ProductLogo } from './components/ProductLogo'
 import { HeroReveal } from './landing/components/HeroReveal'
 import { getAiAgents, updateAiAgent, type AiAgent } from './services/ai_agents'
@@ -32,30 +34,17 @@ import {
 import { toast } from 'sonner'
 import type { LucideIcon } from 'lucide-react'
 import {
-  AlertTriangle,
   ArrowUpRight,
   BarChart3,
   BellRing,
   BookOpen,
   Bot,
-  CalendarDays,
-  ChevronDown,
-  Clock3,
-  FileText,
-  Filter,
   LayoutDashboard,
   Menu,
-  MessageCircle,
   Moon,
-  MoreHorizontal,
-  Plug,
-  Search,
   Settings,
   ShieldCheck,
-  Sparkles,
   Sun,
-  UploadCloud,
-  UserCheck,
   Users,
   Workflow,
   X,
@@ -63,14 +52,12 @@ import {
 
 type ViewId =
   | 'dashboard'
-  | 'inbox'
   | 'attention'
   | 'agents'
   | 'knowledge'
   | 'journeys'
   | 'quality'
   | 'analytics'
-  | 'integrations'
   | 'team'
   | 'settings'
 
@@ -86,19 +73,6 @@ const navigation: NavItem[] = [
   { id: 'analytics', label: 'Indicadores', icon: BarChart3 },
   { id: 'team', label: 'Equipe', icon: Users },
   { id: 'settings', label: 'Configurações', icon: Settings },
-]
-
-const metrics = [
-  {
-    label: 'Conversas recebidas',
-    value: '1.284',
-    change: '+12,4%',
-    icon: MessageCircle,
-    tone: 'teal',
-  },
-  { label: 'Resolvidas pela IA', value: '78,6%', change: '+6,2%', icon: Sparkles, tone: 'green' },
-  { label: 'Transferidas', value: '18,3%', change: '-2,1%', icon: UserCheck, tone: 'yellow' },
-  { label: 'SLA cumprido', value: '96,8%', change: '+1,8%', icon: Clock3, tone: 'blue' },
 ]
 
 type AttentionRow = {
@@ -136,39 +110,6 @@ const buildAttentionRows = (contacts: AttentionContact[], agents: AiAgent[]): At
       agent: agent?.name || 'Recepcionista',
     }
   })
-
-const knowledgeRows = [
-  {
-    source: 'Catálogo de serviços 2026.pdf',
-    category: 'Serviços',
-    updated: 'Hoje, 14:20',
-    status: 'Ativo',
-    pages: 28,
-  },
-  {
-    source: 'Tabela de preços.xlsx',
-    category: 'Comercial',
-    updated: 'Ontem, 17:42',
-    status: 'Ativo',
-    pages: 6,
-  },
-  {
-    source: 'Política de cancelamento',
-    category: 'Políticas',
-    updated: '04 nov. 2026',
-    status: 'Ativo',
-    pages: 1,
-  },
-  {
-    source: 'Perguntas frequentes',
-    category: 'FAQ',
-    updated: '30 out. 2026',
-    status: 'Revisar',
-    pages: 42,
-  },
-]
-
-const barHeights = [48, 63, 57, 74, 69, 84, 78, 91, 86, 96, 88, 94]
 
 function StatusPill({
   children,
@@ -386,9 +327,7 @@ function DashboardApp() {
             <p className="font-machine text-[10px] font-medium uppercase tracking-wider text-white/40">
               Empresa ativa
             </p>
-            <button className="mt-1 flex w-full items-center justify-between text-left text-sm font-semibold">
-              {tenant.name} <ChevronDown className="h-4 w-4 text-white/40" />
-            </button>
+            <p className="mt-1 text-sm font-semibold">{tenant.name}</p>
           </div>
 
           <nav className="mt-4 flex-1 space-y-1 overflow-y-auto px-3 pb-5">
@@ -473,16 +412,16 @@ function DashboardApp() {
                 {currentLabel}
               </h1>
             </div>
-            <div className="relative hidden md:block">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-              <input
-                className="h-10 w-64 rounded-full border border-neutral-200 bg-neutral-50 pl-10 pr-4 text-sm outline-none focus:border-[#25D366] dark:border-white/10 dark:bg-white/[0.05]"
-                placeholder="Buscar na plataforma..."
-              />
-            </div>
-            <button className="relative rounded-full border border-neutral-200 p-2.5 text-neutral-500 hover:bg-neutral-50 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/[0.06]">
+            <button
+              type="button"
+              aria-label="Conversas aguardando atendimento humano"
+              onClick={() => selectView('attention')}
+              className="relative rounded-full border border-neutral-200 p-2.5 text-neutral-500 hover:bg-neutral-50 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/[0.06]"
+            >
               <BellRing className="h-5 w-5" />
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#0A0A0A]" />
+              {attentionRows.length > 0 && (
+                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#25D366] ring-2 ring-white dark:ring-[#0A0A0A]" />
+              )}
             </button>
             <button
               className="rounded-full border border-neutral-200 p-2.5 text-neutral-500 hover:bg-neutral-50 dark:border-white/10 dark:text-neutral-300 dark:hover:bg-white/[0.06]"
@@ -495,13 +434,25 @@ function DashboardApp() {
 
           <div className="p-4 sm:p-6 lg:p-8">
             {active === 'dashboard' && (
-              <Dashboard
-                companyName={tenant.name}
+              <div className="mx-auto mb-6 max-w-[1600px]">
+                <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                  Olá, {displayName.split(' ')[0]}
+                </h2>
+                <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{tenant.name}</p>
+              </div>
+            )}
+            {(active === 'dashboard' || active === 'analytics') && (
+              <div className="mx-auto max-w-[1600px]">
+                <OperationalIndicators key={tenant.id} organizationId={tenant.id} detailed={active === 'analytics'} />
+              </div>
+            )}
+            {active === 'dashboard' && (
+              <AttentionPreview
                 attentionRows={attentionRows}
                 attentionLoading={attentionLoading}
                 attentionAssumingId={attentionAssumingId}
                 onAssume={assumeConversation}
-                onShowAttention={() => setActive('attention')}
+                onShowAttention={() => selectView('attention')}
               />
             )}
             {active === 'attention' && (
@@ -513,9 +464,28 @@ function DashboardApp() {
               />
             )}
             {active === 'agents' && <AgentsView organizationId={tenant.id} />}
-            {active === 'knowledge' && <KnowledgeView />}
-            {!['dashboard', 'attention', 'agents', 'knowledge'].includes(active) && (
-              <ModuleView id={active} />
+            {active === 'knowledge' && (
+              <KnowledgeView key={tenant.id} organizationId={tenant.id} onManage={() => selectView('agents')} />
+            )}
+            {active === 'settings' && (
+              <section className="mx-auto max-w-[900px] rounded-[24px] border border-neutral-200 bg-white p-6 dark:border-white/10 dark:bg-[#141414]">
+                <h2 className="text-2xl font-semibold">Configurações</h2>
+                <label className="mt-5 flex w-fit cursor-pointer items-center gap-3">
+                  <input type="checkbox" checked={dark} onChange={(event) => setDark(event.target.checked)} />
+                  Modo escuro
+                </label>
+              </section>
+            )}
+            {active === 'team' && (
+              <section className="mx-auto max-w-[900px] rounded-[24px] border border-neutral-200 bg-white p-6 dark:border-white/10 dark:bg-[#141414]">
+                <h2 className="text-2xl font-semibold">Equipe</h2>
+                <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">Seu vínculo com {tenant.name}</p>
+                <p className="mt-1 font-semibold">{displayName} · {roleLabel}</p>
+                <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400">Gestão de membros e filas em desenvolvimento.</p>
+              </section>
+            )}
+            {(active === 'journeys' || active === 'quality') && (
+              <PendingModule id={active} />
             )}
           </div>
         </main>
@@ -554,259 +524,95 @@ function DashboardApp() {
   )
 }
 
-function Dashboard({
-  companyName,
+function AttentionPreview({
   attentionRows,
   attentionLoading,
   attentionAssumingId,
   onAssume,
   onShowAttention,
 }: {
-  companyName: string
   attentionRows: AttentionRow[]
   attentionLoading: boolean
   attentionAssumingId: string | null
   onAssume: (row: AttentionRow) => Promise<void>
   onShowAttention: () => void
 }) {
-  const { user } = useAuth()
-  const firstName = (user?.name || user?.email || 'usuário').split(' ')[0]
-
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6">
-      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-[-0.03em] sm:text-3xl">
-            Bom dia, {firstName}
-          </h2>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Acompanhe a operação da {companyName} em tempo real.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button className="flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-4 py-2.5 text-sm font-semibold dark:border-white/10 dark:bg-white/[0.04]">
-            <CalendarDays className="h-4 w-4 text-[#128C7E]" /> Últimos 30 dias{' '}
-            <ChevronDown className="h-4 w-4 text-neutral-400" />
-          </button>
-          <button className="rounded-full bg-[#25D366] px-4 py-2.5 text-sm font-bold text-[#0A0A0A]">
-            Exportar relatório
+    <section className="mx-auto mt-6 max-w-[1600px]">
+      <article className="overflow-hidden rounded-[24px] border border-neutral-200/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#141414]">
+        <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4 dark:border-white/10">
+          <div>
+            <h3 className="font-semibold tracking-[-0.01em]">Precisa de você</h3>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Conversas aguardando ação humana
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onShowAttention}
+            className="text-sm font-bold text-[#128C7E]"
+          >
+            Ver fila completa
           </button>
         </div>
-      </section>
-
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map((metric) => {
-          const Icon = metric.icon
-          return (
-            <article
-              key={metric.label}
-              className="rounded-[24px] border border-neutral-200/80 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#141414]"
-            >
-              <div className="flex items-start justify-between">
-                <div className="rounded-xl bg-[#EAFBF0] p-2.5 text-[#128C7E] dark:bg-[#25D366]/10 dark:text-[#25D366]">
-                  <Icon className="h-5 w-5" />
-                </div>
-                <span
-                  className={
-                    'flex items-center gap-1 text-xs font-bold ' +
-                    (metric.change.startsWith('-') && metric.label !== 'Transferidas'
-                      ? 'text-rose-500'
-                      : 'text-emerald-600')
-                  }
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[620px] text-left text-sm">
+            <thead className="font-machine bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-400 dark:bg-white/[0.03]">
+              <tr>
+                <th className="px-5 py-3">Cliente</th>
+                <th className="px-4 py-3">Motivo</th>
+                <th className="px-4 py-3">Espera</th>
+                <th className="px-4 py-3">Prioridade</th>
+                <th className="px-5 py-3 text-right">Ação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attentionRows.slice(0, 3).map((row) => (
+                <tr
+                  key={row.contactId}
+                  className="border-t border-neutral-100 dark:border-white/[0.07]"
                 >
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                  {metric.change}
-                </span>
-              </div>
-              <p className="mt-5 text-3xl font-semibold tracking-tight">{metric.value}</p>
-              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{metric.label}</p>
-            </article>
-          )
-        })}
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
-        <article className="rounded-[24px] border border-neutral-200/80 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#141414] sm:p-6">
-          <div className="flex items-start justify-between">
-            <div>
-              <h3 className="font-semibold tracking-[-0.01em]">Volume de conversas</h3>
-              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                Recebidas e resolvidas nos últimos 30 dias
-              </p>
-            </div>
-            <StatusPill tone="success">+18,2% no período</StatusPill>
-          </div>
-          <div className="mt-8 flex h-56 items-end gap-2 sm:gap-4">
-            {barHeights.map((height, index) => (
-              <div key={index} className="group flex h-full flex-1 items-end">
-                <div
-                  className="relative w-full rounded-t-lg bg-[#0A0A0A]/[0.07] transition hover:bg-[#0A0A0A]/[0.12] dark:bg-white/10"
-                  style={{ height: height + '%' }}
-                >
-                  <div
-                    className="absolute inset-x-0 bottom-0 rounded-t-lg bg-[#25D366]"
-                    style={{ height: Math.max(30, height - 18) + '%' }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="font-machine mt-3 flex justify-between text-[10px] font-medium uppercase tracking-wider text-neutral-400">
-            <span>07 out.</span>
-            <span>14 out.</span>
-            <span>21 out.</span>
-            <span>28 out.</span>
-            <span>Hoje</span>
-          </div>
-        </article>
-
-        <article className="rounded-[24px] border border-neutral-200/80 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#141414] sm:p-6">
-          <div className="flex items-start justify-between">
-            <div>
-              <h3 className="font-semibold tracking-[-0.01em]">Qualidade da IA</h3>
-              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                Avaliação das conversas
-              </p>
-            </div>
-            <ShieldCheck className="h-5 w-5 text-[#128C7E]" />
-          </div>
-          <div className="mt-7 flex items-center gap-6">
-            <div
-              className="relative flex h-32 w-32 items-center justify-center rounded-full"
-              style={{ background: 'conic-gradient(#25D366 0 92%, #E5E5E5 92% 100%)' }}
-            >
-              <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full bg-white dark:bg-[#141414]">
-                <strong className="text-3xl">9,2</strong>
-                <span className="text-xs text-neutral-400">de 10</span>
-              </div>
-            </div>
-            <div className="flex-1 space-y-3">
-              {[
-                ['Precisão', '96%'],
-                ['Naturalidade', '93%'],
-                ['Tom da marca', '89%'],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <div className="mb-1 flex justify-between text-xs">
-                    <span className="text-neutral-500 dark:text-neutral-400">{label}</span>
-                    <strong>{value}</strong>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-neutral-100 dark:bg-white/10">
-                    <div className="h-1.5 rounded-full bg-[#25D366]" style={{ width: value }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200">
-            <span className="font-bold">3 conversas</span> precisam de revisão do supervisor.
-          </div>
-        </article>
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-        <article className="overflow-hidden rounded-[24px] border border-neutral-200/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#141414]">
-          <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4 dark:border-white/10">
-            <div>
-              <h3 className="font-semibold tracking-[-0.01em]">Precisa de você</h3>
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                Conversas aguardando ação humana
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onShowAttention}
-              className="text-sm font-bold text-[#128C7E]"
-            >
-              Ver fila completa
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-left text-sm">
-              <thead className="font-machine bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-400 dark:bg-white/[0.03]">
-                <tr>
-                  <th className="px-5 py-3">Cliente</th>
-                  <th className="px-4 py-3">Motivo</th>
-                  <th className="px-4 py-3">Espera</th>
-                  <th className="px-4 py-3">Prioridade</th>
-                  <th className="px-5 py-3 text-right">Ação</th>
+                  <td className="px-5 py-4 font-semibold">{row.client}</td>
+                  <td className="px-4 py-4 text-neutral-500 dark:text-neutral-400">
+                    {row.reason}
+                  </td>
+                  <td className="px-4 py-4 font-mono text-xs">{row.wait}</td>
+                  <td className="px-4 py-4">
+                    <StatusPill tone={row.priority === 'Alta' ? 'danger' : 'warning'}>
+                      {row.priority}
+                    </StatusPill>
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <button
+                      type="button"
+                      disabled={attentionAssumingId === row.contactId}
+                      onClick={() => void onAssume(row)}
+                      className="rounded-full bg-[#25D366] px-3 py-2 text-xs font-bold text-[#0A0A0A] disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {attentionAssumingId === row.contactId ? 'Assumindo...' : 'Assumir'}
+                    </button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {attentionRows.slice(0, 3).map((row) => (
-                  <tr
-                    key={row.contactId}
-                    className="border-t border-neutral-100 dark:border-white/[0.07]"
-                  >
-                    <td className="px-5 py-4 font-semibold">{row.client}</td>
-                    <td className="px-4 py-4 text-neutral-500 dark:text-neutral-400">
-                      {row.reason}
-                    </td>
-                    <td className="px-4 py-4 font-mono text-xs">{row.wait}</td>
-                    <td className="px-4 py-4">
-                      <StatusPill tone={row.priority === 'Alta' ? 'danger' : 'warning'}>
-                        {row.priority}
-                      </StatusPill>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <button
-                        type="button"
-                        disabled={attentionAssumingId === row.contactId}
-                        onClick={() => void onAssume(row)}
-                        className="rounded-full bg-[#25D366] px-3 py-2 text-xs font-bold text-[#0A0A0A] disabled:cursor-wait disabled:opacity-60"
-                      >
-                        {attentionAssumingId === row.contactId ? 'Assumindo...' : 'Assumir'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {!attentionLoading && attentionRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-5 py-8 text-center text-neutral-500">
-                      Nenhuma conversa aguarda atendimento humano.
-                    </td>
-                  </tr>
-                ) : null}
-                {attentionLoading ? (
-                  <tr>
-                    <td colSpan={5} className="px-5 py-8 text-center text-neutral-500">
-                      Atualizando fila...
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        </article>
-        <article className="rounded-[24px] border border-neutral-200/80 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#141414]">
-          <div className="flex items-start justify-between">
-            <div>
-              <h3 className="font-semibold tracking-[-0.01em]">Resultado do mês</h3>
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                Impacto atribuído à recepcionista
-              </p>
-            </div>
-            <BarChart3 className="h-5 w-5 text-[#128C7E]" />
-          </div>
-          <div className="mt-6 space-y-5">
-            {[
-              ['Leads qualificados', '186', '+24%'],
-              ['Agendamentos', '94', '+18%'],
-              ['Vendas registradas', '31', '+12%'],
-              ['Receita atribuída', 'R$ 48.920', '+21%'],
-            ].map(([label, value, change]) => (
-              <div key={label} className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-neutral-500 dark:text-neutral-400">{label}</p>
-                  <p className="mt-0.5 text-xl font-semibold">{value}</p>
-                </div>
-                <StatusPill tone="success">{change}</StatusPill>
-              </div>
-            ))}
-          </div>
-        </article>
-      </section>
-    </div>
+              ))}
+              {!attentionLoading && attentionRows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-neutral-500">
+                    Nenhuma conversa aguarda atendimento humano.
+                  </td>
+                </tr>
+              ) : null}
+              {attentionLoading ? (
+                <tr>
+                  <td colSpan={5} className="px-5 py-8 text-center text-neutral-500">
+                    Atualizando fila...
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
   )
 }
 
@@ -1070,191 +876,17 @@ function AgentsView({ organizationId }: { organizationId: string }) {
   )
 }
 
-function KnowledgeView() {
+function PendingModule({ id }: { id: 'journeys' | 'quality' }) {
+  const quality = id === 'quality'
   return (
-    <div className="mx-auto max-w-[1600px] space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-[-0.03em]">Base de conhecimento</h2>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Fontes verificadas usadas nas respostas da IA.
-          </p>
-        </div>
-        <button className="flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-sm font-bold text-[#0A0A0A]">
-          <UploadCloud className="h-4 w-4" />
-          Adicionar fonte
-        </button>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <article className="rounded-[24px] border border-neutral-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#141414]">
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">Fontes ativas</p>
-          <p className="mt-1 text-3xl font-semibold">18</p>
-        </article>
-        <article className="rounded-[24px] border border-neutral-200/80 bg-white p-5 dark:border-white/10 dark:bg-[#141414]">
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">Trechos indexados</p>
-          <p className="mt-1 text-3xl font-semibold">1.426</p>
-        </article>
-        <article className="rounded-[24px] border border-amber-200 bg-amber-50 p-5 dark:border-amber-400/20 dark:bg-amber-400/10">
-          <p className="text-sm text-amber-700 dark:text-amber-300">Revisões pendentes</p>
-          <p className="mt-1 text-3xl font-semibold text-amber-800 dark:text-amber-200">2</p>
-        </article>
-      </div>
-      <div className="overflow-hidden rounded-[24px] border border-neutral-200/80 bg-white shadow-sm dark:border-white/10 dark:bg-[#141414]">
-        <div className="flex flex-col gap-3 border-b border-neutral-100 p-4 dark:border-white/10 sm:flex-row">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
-            <input
-              className="h-10 w-full rounded-xl border border-neutral-200 bg-neutral-50 pl-10 pr-4 text-sm dark:border-white/10 dark:bg-white/[0.04]"
-              placeholder="Buscar fonte, categoria ou responsável..."
-            />
-          </div>
-          <button className="rounded-full border border-neutral-200 px-4 py-2 text-sm font-semibold dark:border-white/10">
-            <Filter className="mr-2 inline h-4 w-4" />
-            Filtrar
-          </button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="font-machine bg-neutral-50 text-[11px] uppercase tracking-wider text-neutral-400 dark:bg-white/[0.03]">
-              <tr>
-                <th className="px-6 py-4">Fonte</th>
-                <th className="px-4 py-4">Categoria</th>
-                <th className="px-4 py-4">Atualização</th>
-                <th className="px-4 py-4">Conteúdo</th>
-                <th className="px-4 py-4">Situação</th>
-                <th className="px-6 py-4"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {knowledgeRows.map((row) => (
-                <tr
-                  key={row.source}
-                  className="border-t border-neutral-100 dark:border-white/[0.07]"
-                >
-                  <td className="px-6 py-5">
-                    <div className="flex items-center gap-3">
-                      <div className="rounded-lg bg-[#EAFBF0] p-2 text-[#128C7E] dark:bg-[#25D366]/10 dark:text-[#25D366]">
-                        <FileText className="h-5 w-5" />
-                      </div>
-                      <span className="font-semibold">{row.source}</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-5 text-neutral-500 dark:text-neutral-400">
-                    {row.category}
-                  </td>
-                  <td className="px-4 py-5 text-neutral-500 dark:text-neutral-400">
-                    {row.updated}
-                  </td>
-                  <td className="px-4 py-5">{row.pages} itens</td>
-                  <td className="px-4 py-5">
-                    <StatusPill tone={row.status === 'Ativo' ? 'success' : 'warning'}>
-                      {row.status}
-                    </StatusPill>
-                  </td>
-                  <td className="px-6 py-5 text-right">
-                    <button className="rounded-lg p-2 hover:bg-neutral-100 dark:hover:bg-white/10">
-                      <MoreHorizontal className="h-4 w-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function ModuleView({ id }: { id: ViewId }) {
-  const data: Record<
-    string,
-    { title: string; description: string; icon: LucideIcon; cards: string[] }
-  > = {
-    journeys: {
-      title: 'Jornadas',
-      description: 'Construa fluxos de atendimento, vendas, agendamento e pós-venda.',
-      icon: Workflow,
-      cards: ['Atendimento inicial', 'Agendamento', 'Pós-venda'],
-    },
-    quality: {
-      title: 'Qualidade da IA',
-      description: 'Avalie precisão, naturalidade, tom da marca e aderência às fontes.',
-      icon: ShieldCheck,
-      cards: ['Precisão factual', 'Aderência às fontes', 'Naturalidade'],
-    },
-    analytics: {
-      title: 'Indicadores',
-      description: 'Compare desempenho, conversão, produtividade e retorno financeiro.',
-      icon: BarChart3,
-      cards: ['Conversão', 'Tempo de resolução', 'Receita atribuída'],
-    },
-    integrations: {
-      title: 'Integrações',
-      description: 'Conecte WhatsApp oficial, agendas, CRM, ERP e webhooks.',
-      icon: Plug,
-      cards: ['WhatsApp Business', 'Google Agenda', 'Webhook personalizado'],
-    },
-    team: {
-      title: 'Equipe',
-      description: 'Organize usuários, funções, filas, horários e limites de atendimento.',
-      icon: Users,
-      cards: ['Gestores', 'Supervisores', 'Atendentes'],
-    },
-    settings: {
-      title: 'Configurações',
-      description: 'Controle segurança, LGPD, auditoria, planos e preferências.',
-      icon: Settings,
-      cards: ['Permissões e RBAC', 'Política de retenção', 'Logs de auditoria'],
-    },
-  }
-  const module = data[id] || data.settings
-  const Icon = module.icon
-  return (
-    <div className="mx-auto max-w-[1200px]">
-      <section className="rounded-[28px] border border-neutral-200/80 bg-white p-8 shadow-sm dark:border-white/10 dark:bg-[#141414] sm:p-12">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EAFBF0] text-[#128C7E] dark:bg-[#25D366]/10 dark:text-[#25D366]">
-          <Icon className="h-7 w-7" />
-        </div>
-        <h2 className="mt-6 text-3xl font-semibold tracking-tight">{module.title}</h2>
-        <p className="mt-2 max-w-2xl text-neutral-500 dark:text-neutral-400">
-          {module.description}
-        </p>
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {module.cards.map((card, index) => (
-            <article
-              key={card}
-              className="rounded-[24px] border border-neutral-200 p-5 dark:border-white/10"
-            >
-              <div className="flex items-start justify-between">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#EAFBF0] text-sm font-semibold text-[#128C7E] dark:bg-[#25D366]/10 dark:text-[#25D366]">
-                  {index + 1}
-                </span>
-                {index === 0 ? (
-                  <StatusPill tone="success">Ativo</StatusPill>
-                ) : (
-                  <StatusPill>Configurar</StatusPill>
-                )}
-              </div>
-              <h3 className="mt-5 font-bold">{card}</h3>
-              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                Configuração preparada para evolução modular e segura.
-              </p>
-              <button className="mt-5 text-sm font-bold text-[#128C7E]">
-                Abrir módulo <ArrowUpRight className="ml-1 inline h-4 w-4" />
-              </button>
-            </article>
-          ))}
-        </div>
-        <div className="mt-8 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-400/20 dark:bg-amber-400/10">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-          <p>
-            <strong>Estrutura do MVP:</strong> este módulo está pronto para receber dados reais do
-            backend multitenant e regras de autorização por perfil.
-          </p>
-        </div>
-      </section>
-    </div>
+    <section className="mx-auto max-w-[900px] rounded-[24px] border border-neutral-200 bg-white p-6 dark:border-white/10 dark:bg-[#141414]">
+      <h2 className="text-2xl font-semibold">{quality ? 'Qualidade da IA' : 'Jornadas'}</h2>
+      <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+        {quality
+          ? 'A avaliação de conversas e as notas de qualidade estão em desenvolvimento.'
+          : 'A execução de fluxos de atendimento e agendamento está em desenvolvimento.'}
+      </p>
+    </section>
   )
 }
 

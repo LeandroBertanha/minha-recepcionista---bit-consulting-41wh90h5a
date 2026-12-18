@@ -105,6 +105,19 @@ export type AiSimulationResult = {
 export const getAiAgents = () =>
   pb.collection<AiAgent>('ai_agents').getFullList({ expand: 'instance_id', sort: '-created' })
 
+export const getOrganizationAgentNames = async (organizationId: string) => {
+  const userId = pb.authStore.record?.id
+  if (!userId) throw new Error('Entre na sua conta para acessar as recepcionistas.')
+  return pb.collection<Pick<AiAgent, 'id' | 'instance_id' | 'name'>>('ai_agents').getFullList({
+    filter: pb.filter('organization_id = {:organizationId} && user_id = {:userId}', {
+      organizationId,
+      userId,
+    }),
+    fields: 'id,instance_id,name',
+    sort: 'created,id',
+  })
+}
+
 export const getAiAgent = (id: string) =>
   pb.collection<AiAgent>('ai_agents').getOne(id, { expand: 'instance_id' })
 
@@ -135,6 +148,19 @@ export const getAgentKnowledgeSources = (agentId: string) =>
     filter: pb.filter('agent_id = {:agentId}', { agentId }),
     sort: '-created',
   })
+
+export const getOrganizationKnowledgeSources = async (organizationId: string) => {
+  const userId = pb.authStore.record?.id
+  if (!userId) throw new Error('Entre na sua conta para acessar as fontes de conhecimento.')
+  return pb.collection<Pick<AgentKnowledgeSource, 'id' | 'agent_id' | 'name' | 'type' | 'status' | 'created'>>('agent_knowledge_sources').getFullList({
+    filter: pb.filter('organization_id = {:organizationId} && user_id = {:userId}', {
+      organizationId,
+      userId,
+    }),
+    fields: 'id,agent_id,name,type,status,created',
+    sort: '-created,id',
+  })
+}
 
 export const createAgentKnowledgeLink = (data: {
   agent_id: string

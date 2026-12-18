@@ -35,7 +35,6 @@ async function execute({
   messageType = 'text',
   agentConfiguration = {},
   openAiKey = 'server-fixture-key',
-  speechResponse = { statusCode: 200, body: new Uint8Array([1, 2, 3, 4]) },
   textSendError,
 } = {}) {
   const current = record({
@@ -72,9 +71,6 @@ async function execute({
     },
     $apis: { requireAuth: () => 'auth-middleware' },
     Record: class { constructor() { return record({ id: 'new-ai-message' }) } },
-    $filesystem: {
-      fileFromBytes: (bytes, name) => ({ name, size: bytes.length }),
-    },
     $security: {
       randomString: () => 'fixture-id',
       sha256: (value) => createHash('sha256').update(value).digest('hex'),
@@ -124,15 +120,6 @@ async function execute({
               ],
             },
           }
-        }
-        if (call.url === 'https://api.openai.com/v1/audio/speech') {
-          return speechResponse
-        }
-        if (
-          call.url ===
-          'https://evolution.example.test/message/sendWhatsAppAudio/session-richard'
-        ) {
-          return { statusCode: 201, json: { key: { id: 'ai-audio-provider-id' } } }
         }
         if (call.url === 'https://evolution.example.test/message/sendText/session-richard') {
           if (textSendError) throw textSendError
@@ -185,45 +172,35 @@ test('IA usa somente o agente, histórico e instância do login que recebeu a me
   assert.equal(response.contact_id, 'richard-contact')
 })
 
-test('IA responde com áudio quando a mensagem recebida foi transcrita de um áudio', async () => {
-  const result = await execute({
-    messageBody: 'Gostaria de saber o valor do serviço',
-    messageType: 'audio',
+test('IA usa a transcrição do áudio e envia somente a resposta em texto', async () => {
+  const transcript = 'Gostaria de saber o valor do serviço'
+  const result = await execute({ messageBody: transcript, messageType: 'audio' })
+
+  const completion = result.calls.find((call) => call.url === 'https://api.openai.com/v1/responses')
+  assert.ok(completion)
+  assert.match(completion.body, new RegExp(transcript))
+  assert.equal(result.calls.some((call) => /audio\/speech|sendWhatsAppAudio/.test(call.url)), false)
+
+  const sends = result.calls.filter((call) => call.url.includes('/message/sendText/'))
+  assert.equal(sends.length, 1)
+  assert.deepEqual(JSON.parse(sends[0].body), {
+    number: '5511999999999@s.whatsapp.net',
+    text: 'Resposta isolada',
+    delay: 0,
   })
-
-  const speech = result.calls.find(
-    (call) => call.url === 'https://api.openai.com/v1/audio/speech',
-  )
-  assert.ok(speech)
-  assert.equal(JSON.parse(speech.body).response_format, 'opus')
-
-  const send = result.calls.find((call) => call.url.includes('/message/sendWhatsAppAudio/'))
-  assert.ok(send)
-  assert.equal(send.url, 'https://evolution.example.test/message/sendWhatsAppAudio/session-richard')
-  assert.equal(JSON.parse(send.body).audio, 'AQIDBA==')
-  assert.equal(result.calls.filter((call) => call.url.includes('/message/sendText/')).length, 0)
-
-  const response = result.saves.find((row) => row.message_id === 'ai-audio-provider-id')
-  assert.equal(response.type, 'audio')
-  assert.equal(response.mime_type, 'audio/ogg')
-  assert.deepEqual(response.media_file, { name: 'resposta-ia.opus', size: 4 })
-})
-
-test('falha na síntese de voz envia a resposta em texto sem perder o atendimento', async () => {
-  const result = await execute({
-    messageBody: 'Preciso de ajuda',
-    messageType: 'audio',
-    speechResponse: { statusCode: 503, body: new Uint8Array(0) },
-  })
-
-  assert.equal(result.calls.filter((call) => call.url.includes('/message/sendWhatsAppAudio/')).length, 0)
-  assert.equal(result.calls.filter((call) => call.url.includes('/message/sendText/')).length, 1)
   const response = result.saves.find((row) => row.message_id === 'ai-provider-id')
   assert.equal(response.type, 'text')
   assert.equal(response.body, 'Resposta isolada')
-  assert.deepEqual(result.consoleLogs, [[
-    'warn', `Speech synthesis failed; falling back to text request_id=${result.logs[0][2]} status=503`,
-  ]])
+  assert.equal(response.media_file, undefined)
+  assert.ok(result.saves.some((row) => row.last_message === 'Resposta isolada'))
+})
+
+test('áudio sem transcrição não dispara uma resposta especulativa', async () => {
+  const result = await execute({ messageBody: '', messageType: 'audio' })
+
+  assert.equal(result.calls.some((call) => /openai\.com|evolution\.example/.test(call.url)), false)
+  assert.equal(result.saves.length, 0)
+  assert.equal(result.nextCount, 1)
 })
 
 test('IA não chama o provedor quando o segredo OpenAI não está configurado', async () => {
