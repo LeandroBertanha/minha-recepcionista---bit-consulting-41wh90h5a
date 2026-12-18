@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T15:38:52.896Z",
+  "generatedAt": "2026-12-18T17:00:14.326Z",
   "collections": [
     {
       "name": "users",
@@ -29,14 +29,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -73,7 +78,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["pending", "connecting", "connected", "disconnected"]
+          "selectValues": [
+            "pending",
+            "connecting",
+            "connected",
+            "disconnected"
+          ]
         },
         {
           "name": "qrcode",
@@ -86,14 +96,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "organization_id",
@@ -168,14 +183,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "agent_paused",
@@ -188,7 +208,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["in_conversation", "waiting", "resolved", "lost"]
+          "selectValues": [
+            "in_conversation",
+            "waiting",
+            "resolved",
+            "lost"
+          ]
         },
         {
           "name": "organization_id",
@@ -265,7 +290,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["in", "out"]
+          "selectValues": [
+            "in",
+            "out"
+          ]
         },
         {
           "name": "body",
@@ -284,21 +312,32 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "type",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["text", "image", "audio", "document", "video"]
+          "selectValues": [
+            "text",
+            "image",
+            "audio",
+            "document",
+            "video"
+          ]
         },
         {
           "name": "media_file",
@@ -390,21 +429,29 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "provider",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["gemini", "openai"]
+          "selectValues": [
+            "gemini",
+            "openai"
+          ]
         },
         {
           "name": "organization_id",
@@ -420,7 +467,9 @@
           "system": false
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_ai_agents_instance_unique ON ai_agents (instance_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_ai_agents_instance_unique ON ai_agents (instance_id)"
+      ]
     },
     {
       "name": "organizations",
@@ -457,21 +506,28 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onUpdate"]
+          "autodateTriggers": [
+            "onUpdate"
+          ]
         },
         {
           "name": "status",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["active", "inactive"]
+          "selectValues": [
+            "active",
+            "inactive"
+          ]
         }
       ],
       "indexes": []
@@ -506,28 +562,42 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["owner", "admin", "supervisor", "agent", "viewer"]
+          "selectValues": [
+            "owner",
+            "admin",
+            "supervisor",
+            "agent",
+            "viewer"
+          ]
         },
         {
           "name": "status",
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["active", "invited", "disabled"]
+          "selectValues": [
+            "active",
+            "invited",
+            "disabled"
+          ]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onUpdate"]
+          "autodateTriggers": [
+            "onUpdate"
+          ]
         }
       ],
       "indexes": []
@@ -569,7 +639,10 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["file", "link"]
+          "selectValues": [
+            "file",
+            "link"
+          ]
         },
         {
           "name": "name",
@@ -600,25 +673,80 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["stored", "ready", "error"]
+          "selectValues": [
+            "stored",
+            "ready",
+            "error"
+          ]
         },
         {
           "name": "created",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
         "CREATE INDEX idx_agent_knowledge_sources_agent ON agent_knowledge_sources (agent_id)"
+      ]
+    },
+    {
+      "name": "ai_reply_usage",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.id != '' && organization_id.status = 'active' && @collection.organization_members:usage_member.organization_id ?= organization_id && @collection.organization_members:usage_member.user_id ?= @request.auth.id && @collection.organization_members:usage_member.status ?= 'active' && instance_id.user_id = @request.auth.id && instance_id.organization_id = organization_id",
+        "view": "@request.auth.id != '' && organization_id.status = 'active' && @collection.organization_members:usage_member.organization_id ?= organization_id && @collection.organization_members:usage_member.user_id ?= @request.auth.id && @collection.organization_members:usage_member.status ?= 'active' && instance_id.user_id = @request.auth.id && instance_id.organization_id = organization_id",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "organization_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "organizations"
+        },
+        {
+          "name": "instance_id",
+          "type": "relation",
+          "required": true,
+          "system": false,
+          "collectionRef": "whatsapp_instances"
+        },
+        {
+          "name": "reply_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_ai_reply_usage_instance_reply ON ai_reply_usage (instance_id, reply_id)",
+        "CREATE INDEX idx_ai_reply_usage_org_created ON ai_reply_usage (organization_id, created)"
       ]
     }
   ]
