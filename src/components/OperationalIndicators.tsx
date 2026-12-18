@@ -12,6 +12,7 @@ import {
 import {
   getOperationalReport,
   resolveReportRange,
+  type IndicatorDirectory,
   type OperationalReport,
   type ReportPeriod,
   type ReportSelection,
@@ -37,12 +38,28 @@ function formatDuration(seconds: number | null) {
 }
 
 export function OperationalIndicators({
-  organizationId,
+  directory,
+  initialOrganizationId = '',
   detailed,
 }: {
-  organizationId: string
+  directory: IndicatorDirectory
+  initialOrganizationId?: string
   detailed: boolean
 }) {
+  const { role, companies } = directory
+  const [companyChoice, setCompanyChoice] = useState(initialOrganizationId)
+  const [receptionistChoice, setReceptionistChoice] = useState('')
+  const organizationId = companies.some((company) => company.id === companyChoice)
+    ? companyChoice
+    : ''
+  const receptionistGroups = organizationId
+    ? companies.filter((company) => company.id === organizationId)
+    : companies
+  const receptionistId = receptionistGroups.some((company) =>
+    company.receptionists.some((receptionist) => receptionist.id === receptionistChoice),
+  )
+    ? receptionistChoice
+    : ''
   const [period, setPeriod] = useState<ReportSelection>(30)
   const [showCustomPeriod, setShowCustomPeriod] = useState(false)
   const [dateError, setDateError] = useState('')
@@ -52,12 +69,12 @@ export function OperationalIndicators({
     report?: OperationalReport
     error?: string
   } | null>(null)
-  const request = JSON.stringify([organizationId, period, refresh])
+  const request = JSON.stringify([organizationId, receptionistId, period, refresh])
   const current = result?.request === request ? result : null
 
   useEffect(() => {
     let active = true
-    getOperationalReport(organizationId, period)
+    getOperationalReport(organizationId, period, receptionistId)
       .then((report) => {
         if (active) setResult({ request, report })
       })
@@ -67,7 +84,7 @@ export function OperationalIndicators({
     return () => {
       active = false
     }
-  }, [organizationId, period, request])
+  }, [organizationId, period, receptionistId, request])
 
   const report = current?.report
   const totals = report?.totals
@@ -144,10 +161,51 @@ export function OperationalIndicators({
           <p className={muted}>
             {report
               ? `${fullDate.format(report.start)} a ${fullDate.format(report.end)} · Atualizado às ${time.format(report.updatedAt)}`
-              : 'Dados das sessões da sua conta nesta empresa.'}
+              : 'Selecione o período para consultar os dados da operação.'}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          {(role === 'admin' || (role === 'operator' && companies.length > 1)) && (
+            <label className="grid gap-1 text-xs font-medium">
+              Empresa
+              <select
+                className={control}
+                value={organizationId}
+                onChange={(event) => {
+                  setCompanyChoice(event.target.value)
+                  setReceptionistChoice('')
+                }}
+              >
+                <option value="">Todas as empresas</option>
+                {companies.map((company) => (
+                  <option key={company.id} value={company.id}>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {role !== 'client' && (
+            <label className="grid gap-1 text-xs font-medium">
+              Recepcionista
+              <select
+                className={control}
+                value={receptionistId}
+                onChange={(event) => setReceptionistChoice(event.target.value)}
+              >
+                <option value="">Todas as recepcionistas</option>
+                {receptionistGroups.map((company) => (
+                  <optgroup key={company.id} label={company.name}>
+                    {company.receptionists.map((receptionist) => (
+                      <option key={receptionist.id} value={receptionist.id}>
+                        {receptionist.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          )}
           <select
             aria-label="Período dos indicadores"
             value={showCustomPeriod || typeof period !== 'number' ? 'custom' : period}
@@ -302,7 +360,7 @@ export function OperationalIndicators({
               </div>
             )}
           </article>
-          {detailed && (
+          {(detailed || role === 'admin') && (
             <article className={panel}>
               <h3 className="font-semibold">Desempenho por recepcionista</h3>
               <p className={muted}>
@@ -338,7 +396,7 @@ export function OperationalIndicators({
                         <th scope="row" className="px-2 py-3 font-semibold">
                           {row.name}
                           <span className="block text-xs font-normal text-neutral-500">
-                            {row.instanceName}
+                            {row.organization}
                           </span>
                         </th>
                         {[
