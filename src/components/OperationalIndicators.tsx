@@ -204,10 +204,10 @@ export function OperationalIndicators({
           <article className={panel}>
             <h3 className="font-semibold">Mensagens por dia</h3>
             <p className={muted}>
-                {number.format(report.totals.inbound)}{' '}
-                {report.totals.inbound === 1 ? 'recebida' : 'recebidas'} e{' '}
-                {number.format(report.totals.outbound)}{' '}
-                {report.totals.outbound === 1 ? 'enviada' : 'enviadas'} no período
+              {number.format(report.totals.inbound)}{' '}
+              {report.totals.inbound === 1 ? 'recebida' : 'recebidas'} e{' '}
+              {number.format(report.totals.outbound)}{' '}
+              {report.totals.outbound === 1 ? 'enviada' : 'enviadas'} no período
             </p>
             {report.totals.inbound + report.totals.outbound === 0 ? (
               <p className="mt-5 text-sm">Nenhuma mensagem registrada neste período.</p>

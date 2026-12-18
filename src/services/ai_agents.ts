@@ -152,14 +152,18 @@ export const getAgentKnowledgeSources = (agentId: string) =>
 export const getOrganizationKnowledgeSources = async (organizationId: string) => {
   const userId = pb.authStore.record?.id
   if (!userId) throw new Error('Entre na sua conta para acessar as fontes de conhecimento.')
-  return pb.collection<Pick<AgentKnowledgeSource, 'id' | 'agent_id' | 'name' | 'type' | 'status' | 'created'>>('agent_knowledge_sources').getFullList({
-    filter: pb.filter('organization_id = {:organizationId} && user_id = {:userId}', {
-      organizationId,
-      userId,
-    }),
-    fields: 'id,agent_id,name,type,status,created',
-    sort: '-created,id',
-  })
+  return pb
+    .collection<
+      Pick<AgentKnowledgeSource, 'id' | 'agent_id' | 'name' | 'type' | 'status' | 'created'>
+    >('agent_knowledge_sources')
+    .getFullList({
+      filter: pb.filter('organization_id = {:organizationId} && user_id = {:userId}', {
+        organizationId,
+        userId,
+      }),
+      fields: 'id,agent_id,name,type,status,created',
+      sort: '-created,id',
+    })
 }
 
 export const createAgentKnowledgeLink = (data: {

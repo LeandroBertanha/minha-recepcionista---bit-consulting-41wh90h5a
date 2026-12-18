@@ -17,16 +17,16 @@
 
 ## Pendências por prioridade
 
-| Prioridade | Entrega | Condição de aceite |
-| --- | --- | --- |
-| P0 | Validar esta revisão no Skip | Enviar áudio de teste após o deploy e receber resposta em texto. Conferir contagens e CSV com dados de uma sessão autorizada. |
-| P0 | Homologar a fila humana em produção | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões. |
-| P1 | Confirmar a correlação da IA no Console | Encontrar o mesmo `request_id` do webhook em uma falha de resposta ou envio simulada com controle. |
-| P1 | Validar continuidade da Evolution | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento. |
-| P1 | Registrar resolução, SLA e resultados comerciais | Criar eventos confiáveis de resolução, transferências, agendamentos, vendas e receita. O cron atual pode marcar uma conversa como resolvida sem confirmação. |
-| P1 | Processar todas as fontes de conhecimento | Extrair conteúdo de PDF e Word e definir o tratamento de páginas externas. Arquivos armazenados e links cadastrados têm estado próprio na interface. |
-| P2 | Jornadas e Qualidade | Executar fluxos configuráveis, registrar as etapas e permitir revisão com avaliações persistidas. |
-| P2 | Gestão de equipe e configurações | Implementar gestão de membros, filas, horários, retenção e auditoria com as permissões de cada papel. |
+| Prioridade | Entrega                                          | Condição de aceite                                                                                                                                           |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P0         | Validar esta revisão no Skip                     | Enviar áudio de teste após o deploy e receber resposta em texto. Conferir contagens e CSV com dados de uma sessão autorizada.                                |
+| P0         | Homologar a fila humana em produção              | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões.                                        |
+| P1         | Confirmar a correlação da IA no Console          | Encontrar o mesmo `request_id` do webhook em uma falha de resposta ou envio simulada com controle.                                                           |
+| P1         | Validar continuidade da Evolution                | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento.                                                              |
+| P1         | Registrar resolução, SLA e resultados comerciais | Criar eventos confiáveis de resolução, transferências, agendamentos, vendas e receita. O cron atual pode marcar uma conversa como resolvida sem confirmação. |
+| P1         | Processar todas as fontes de conhecimento        | Extrair conteúdo de PDF e Word e definir o tratamento de páginas externas. Arquivos armazenados e links cadastrados têm estado próprio na interface.         |
+| P2         | Jornadas e Qualidade                             | Executar fluxos configuráveis, registrar as etapas e permitir revisão com avaliações persistidas.                                                            |
+| P2         | Gestão de equipe e configurações                 | Implementar gestão de membros, filas, horários, retenção e auditoria com as permissões de cada papel.                                                        |
 
 ## Critérios dos indicadores disponíveis
 

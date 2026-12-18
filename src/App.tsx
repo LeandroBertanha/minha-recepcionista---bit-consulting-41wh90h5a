@@ -443,7 +443,11 @@ function DashboardApp() {
             )}
             {(active === 'dashboard' || active === 'analytics') && (
               <div className="mx-auto max-w-[1600px]">
-                <OperationalIndicators key={tenant.id} organizationId={tenant.id} detailed={active === 'analytics'} />
+                <OperationalIndicators
+                  key={tenant.id}
+                  organizationId={tenant.id}
+                  detailed={active === 'analytics'}
+                />
               </div>
             )}
             {active === 'dashboard' && (
@@ -465,13 +469,21 @@ function DashboardApp() {
             )}
             {active === 'agents' && <AgentsView organizationId={tenant.id} />}
             {active === 'knowledge' && (
-              <KnowledgeView key={tenant.id} organizationId={tenant.id} onManage={() => selectView('agents')} />
+              <KnowledgeView
+                key={tenant.id}
+                organizationId={tenant.id}
+                onManage={() => selectView('agents')}
+              />
             )}
             {active === 'settings' && (
               <section className="mx-auto max-w-[900px] rounded-[24px] border border-neutral-200 bg-white p-6 dark:border-white/10 dark:bg-[#141414]">
                 <h2 className="text-2xl font-semibold">Configurações</h2>
                 <label className="mt-5 flex w-fit cursor-pointer items-center gap-3">
-                  <input type="checkbox" checked={dark} onChange={(event) => setDark(event.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={dark}
+                    onChange={(event) => setDark(event.target.checked)}
+                  />
                   Modo escuro
                 </label>
               </section>
@@ -479,14 +491,18 @@ function DashboardApp() {
             {active === 'team' && (
               <section className="mx-auto max-w-[900px] rounded-[24px] border border-neutral-200 bg-white p-6 dark:border-white/10 dark:bg-[#141414]">
                 <h2 className="text-2xl font-semibold">Equipe</h2>
-                <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">Seu vínculo com {tenant.name}</p>
-                <p className="mt-1 font-semibold">{displayName} · {roleLabel}</p>
-                <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400">Gestão de membros e filas em desenvolvimento.</p>
+                <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-400">
+                  Seu vínculo com {tenant.name}
+                </p>
+                <p className="mt-1 font-semibold">
+                  {displayName} · {roleLabel}
+                </p>
+                <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400">
+                  Gestão de membros e filas em desenvolvimento.
+                </p>
               </section>
             )}
-            {(active === 'journeys' || active === 'quality') && (
-              <PendingModule id={active} />
-            )}
+            {(active === 'journeys' || active === 'quality') && <PendingModule id={active} />}
           </div>
         </main>
 
@@ -573,9 +589,7 @@ function AttentionPreview({
                   className="border-t border-neutral-100 dark:border-white/[0.07]"
                 >
                   <td className="px-5 py-4 font-semibold">{row.client}</td>
-                  <td className="px-4 py-4 text-neutral-500 dark:text-neutral-400">
-                    {row.reason}
-                  </td>
+                  <td className="px-4 py-4 text-neutral-500 dark:text-neutral-400">{row.reason}</td>
                   <td className="px-4 py-4 font-mono text-xs">{row.wait}</td>
                   <td className="px-4 py-4">
                     <StatusPill tone={row.priority === 'Alta' ? 'danger' : 'warning'}>
