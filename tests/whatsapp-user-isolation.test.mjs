@@ -306,6 +306,7 @@ function webhookHarness({
   const messages = []
   const httpCalls = []
   const logs = []
+  const consoleLogs = []
   const saves = []
   const collections = { whatsapp_instances: instances, whatsapp_contacts: contacts, whatsapp_messages: messages }
   let route
@@ -316,6 +317,10 @@ function webhookHarness({
   }
   vm.runInNewContext(webhookSource, {
     routerAdd: (_method, _path, handler) => { route = handler },
+    console: {
+      warn: (message) => consoleLogs.push(['warn', message]),
+      error: (message) => consoleLogs.push(['error', message]),
+    },
     $security: {
       randomString: () => 'fixture-id',
       sha256: (value) => createHash('sha256').update(value).digest('hex'),
@@ -379,7 +384,7 @@ function webhookHarness({
     } }),
     json: (status, body) => ({ status, body }),
   })
-  return { emit, instances, contacts, messages, httpCalls, saves, logs }
+  return { emit, instances, contacts, messages, httpCalls, saves, logs, consoleLogs }
 }
 
 test('mesmo contato e mesmo message_id em duas sessões geram históricos independentes', () => {
@@ -459,6 +464,7 @@ test('webhook baixa, transcreve e protege o áudio antes de acionar a IA', () =>
   assert.equal(message.getString('type'), 'audio')
   assert.equal(message.getString('body'), 'Áudio transcrito com sucesso')
   assert.deepEqual(message.values.media_file, { name: 'audio.ogg', size: 4 })
+  assert.deepEqual(h.consoleLogs, [])
 })
 
 test('falha ao baixar a mídia registra o HTTP e omite a resposta privada da Evolution', () => {
@@ -489,6 +495,9 @@ test('falha na transcrição mantém o áudio original e registra a etapa sem o 
     'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
     'status', 429,
   ]])
+  assert.deepEqual(h.consoleLogs, [[
+    'warn', `Audio transcription returned no text request_id=${h.logs[0][2]} stage=transcription`,
+  ]])
 })
 
 test('webhook não autenticado não cria contato, mensagem nem altera conexão', () => {
@@ -500,4 +509,7 @@ test('webhook não autenticado não cria contato, mensagem nem altera conexão',
   assert.equal(h.httpCalls.length, 0)
   assert.equal(h.contacts.length, 0)
   assert.equal(h.messages.length, 0)
+  assert.deepEqual(h.consoleLogs, [[
+    'warn', 'Evolution webhook rejected due to invalid authentication request_id=wh_fixture-id stage=request_body',
+  ]])
 })

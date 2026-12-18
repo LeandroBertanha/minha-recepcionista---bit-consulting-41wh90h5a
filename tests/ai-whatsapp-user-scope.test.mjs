@@ -60,11 +60,16 @@ async function execute({
   const queries = []
   const saves = []
   const logs = []
+  const consoleLogs = []
   let nextCount = 0
   let handler
   vm.runInNewContext(source, {
     onRecordAfterCreateSuccess(fn) { handler = fn },
     routerAdd() {},
+    console: {
+      warn: (message) => consoleLogs.push(['warn', message]),
+      error: (message) => consoleLogs.push(['error', message]),
+    },
     $apis: { requireAuth: () => 'auth-middleware' },
     Record: class { constructor() { return record({ id: 'new-ai-message' }) } },
     $filesystem: {
@@ -138,7 +143,7 @@ async function execute({
     },
   })
   await handler({ record: current, next: () => { nextCount++ } })
-  return { calls, queries, saves, nextCount, logs }
+  return { calls, queries, saves, nextCount, logs, consoleLogs }
 }
 
 for (const [description, fixture] of [
@@ -216,6 +221,9 @@ test('falha na síntese de voz envia a resposta em texto sem perder o atendiment
   const response = result.saves.find((row) => row.message_id === 'ai-provider-id')
   assert.equal(response.type, 'text')
   assert.equal(response.body, 'Resposta isolada')
+  assert.deepEqual(result.consoleLogs, [[
+    'warn', `Speech synthesis failed; falling back to text request_id=${result.logs[0][2]} status=503`,
+  ]])
 })
 
 test('IA não chama o provedor quando o segredo OpenAI não está configurado', async () => {
@@ -241,6 +249,9 @@ test('falha de transporte no envio usa a referência do webhook sem expor a exce
     'AI response failed', 'request_id',
     'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
     'stage', 'evolution_text_send', 'provider', 'openai',
+  ]])
+  assert.deepEqual(result.consoleLogs, [[
+    'error', `AI response failed request_id=${result.logs[0][2]} stage=evolution_text_send`,
   ]])
 })
 

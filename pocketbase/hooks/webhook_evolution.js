@@ -2,14 +2,20 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
   let requestId = 'wh_' + $security.randomString(12)
   let stage = 'request_body'
   const warn = (message, ...fields) => {
+    // O Console do Skip Cloud exibe o texto do registro.
+    console.warn(message + ' request_id=' + requestId + ' stage=' + stage)
     $app.logger().warn(message, 'request_id', requestId, ...fields)
+  }
+  const error = (message, ...fields) => {
+    console.error(message + ' request_id=' + requestId + ' stage=' + stage)
+    $app.logger().error(message, 'request_id', requestId, ...fields)
   }
 
   const configuredSecret = $secrets.get('EVOLUTION_WEBHOOK_SECRET') || ''
   const receivedSecret = e.request.header.get('X-Bitzaap-Webhook-Secret') || ''
 
   if (!configuredSecret) {
-    $app.logger().error('Evolution webhook secret not configured', 'request_id', requestId)
+    error('Evolution webhook secret not configured')
     return e.json(503, { ok: false, error: 'Webhook not configured' })
   }
 
@@ -312,9 +318,7 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
       $app.saveNoValidate(msgRecord)
     }
   } catch (_) {
-    $app
-      .logger()
-      .error('Evolution webhook processing failed', 'request_id', requestId, 'stage', stage)
+    error('Evolution webhook processing failed', 'stage', stage)
     return e.json(500, { ok: false, error: 'Message processing failed' })
   }
 

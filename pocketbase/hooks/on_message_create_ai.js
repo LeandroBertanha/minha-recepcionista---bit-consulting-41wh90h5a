@@ -150,7 +150,7 @@ onRecordAfterCreateSuccess(async (e) => {
     const hours = { '1h': 1, '3h': 3, '6h': 6, '12h': 12, '24h': 24 }
     return hours[value] ? hours[value] * 60 * 60 * 1000 : 0
   }
-  const notifyHumanHandoff = (handoff, instanceName, requestId) => {
+  const notifyHumanHandoff = (handoff, instanceName) => {
     const interventionNumber = digitsOnly(handoff.intervention_number)
     if (!interventionNumber || !instanceName) return
 
@@ -160,7 +160,7 @@ onRecordAfterCreateSuccess(async (e) => {
       $secrets.get('EVOLUTION_API_ORIGIN') || 'https://airecepcionista.com.br'
     ).replace(/\/$/, '')
     if (!evoUrl || !evoKey) {
-      $app.logger().error('Human handoff notification config missing', 'request_id', requestId)
+      logFailure('error', 'Human handoff notification config missing')
       return
     }
 
@@ -183,18 +183,10 @@ onRecordAfterCreateSuccess(async (e) => {
       })
 
       if (response.statusCode !== 200 && response.statusCode !== 201) {
-        $app
-          .logger()
-          .error(
-            'Human handoff notification failed',
-            'request_id',
-            requestId,
-            'status',
-            response.statusCode,
-          )
+        logFailure('error', 'Human handoff notification failed', 'status', response.statusCode)
       }
     } catch (_) {
-      $app.logger().error('Human handoff notification transport failed', 'request_id', requestId)
+      logFailure('error', 'Human handoff notification transport failed')
     }
   }
 
@@ -210,8 +202,19 @@ onRecordAfterCreateSuccess(async (e) => {
     ? 'wa_' + $security.sha256(instanceId + ':' + upstreamMessageId).slice(0, 24)
     : 'ai_' + $security.randomString(8)
 
+  const logFailure = (level, message, ...fields) => {
+    // O Console do Skip Cloud exibe o texto do registro. Inclua apenas metadados operacionais.
+    let line = message + ' request_id=' + requestId
+    for (let i = 0; i < fields.length; i += 2) {
+      const field = fields[i]
+      if (field === 'stage' || field === 'status') line += ' ' + field + '=' + fields[i + 1]
+    }
+    console[level](line)
+    $app.logger()[level](message, 'request_id', requestId, ...fields)
+  }
+
   if (!organizationId) {
-    $app.logger().error('Incoming message without organization', 'request_id', requestId)
+    logFailure('error', 'Incoming message without organization')
     return e.next()
   }
 
@@ -224,9 +227,7 @@ onRecordAfterCreateSuccess(async (e) => {
     messageInstance.getString('organization_id') !== organizationId ||
     msg.getString('user_id') !== sessionUserId
   ) {
-    $app
-      .logger()
-      .error('AI message rejected due to WhatsApp session mismatch', 'request_id', requestId)
+    logFailure('error', 'AI message rejected due to WhatsApp session mismatch')
     return e.next()
   }
   // 7-Second Message Debounce
@@ -299,7 +300,7 @@ onRecordAfterCreateSuccess(async (e) => {
     contact.set('agent_paused', true)
     contact.set('status', 'waiting')
     $app.saveNoValidate(contact)
-    notifyHumanHandoff(handoff, messageInstance.getString('instance_name'), requestId)
+    notifyHumanHandoff(handoff, messageInstance.getString('instance_name'))
     $app.logger().info('Conversation paused for human handoff', 'request_id', requestId)
     return e.next()
   }
@@ -310,14 +311,12 @@ onRecordAfterCreateSuccess(async (e) => {
   if (provider === 'openai') apiKey = $secrets.get('OPENAI_API_KEY') || ''
   else if (provider === 'gemini') apiKey = $secrets.get('GEMINI_API_KEY') || ''
   else {
-    $app.logger().error('Unsupported AI provider', 'request_id', requestId, 'agent_id', agent.id)
+    logFailure('error', 'Unsupported AI provider', 'agent_id', agent.id)
     return e.next()
   }
 
   if (!apiKey) {
-    $app
-      .logger()
-      .error('AI provider credential missing', 'request_id', requestId, 'provider', provider)
+    logFailure('error', 'AI provider credential missing', 'provider', provider)
     return e.next()
   }
 
@@ -557,39 +556,25 @@ onRecordAfterCreateSuccess(async (e) => {
                 responseMimeType = 'audio/ogg'
                 responseFileName = 'resposta-ia.opus'
               } else {
-                $app
-                  .logger()
-                  .warn(
-                    'Evolution audio send failed; falling back to text',
-                    'request_id',
-                    requestId,
-                    'status',
-                    res.statusCode,
-                  )
+                logFailure(
+                  'warn',
+                  'Evolution audio send failed; falling back to text',
+                  'status',
+                  res.statusCode,
+                )
                 res = null
                 responseAudioBytes = null
               }
             } else {
-              $app
-                .logger()
-                .warn(
-                  'Speech synthesis failed; falling back to text',
-                  'request_id',
-                  requestId,
-                  'status',
-                  speechRes.statusCode,
-                )
+              logFailure(
+                'warn',
+                'Speech synthesis failed; falling back to text',
+                'status',
+                speechRes.statusCode,
+              )
             }
           } catch (_) {
-            $app
-              .logger()
-              .warn(
-                'Audio delivery failed; falling back to text',
-                'request_id',
-                requestId,
-                'stage',
-                audioStage,
-              )
+            logFailure('warn', 'Audio delivery failed; falling back to text', 'stage', audioStage)
           }
         }
 
@@ -641,30 +626,23 @@ onRecordAfterCreateSuccess(async (e) => {
           contact.set('last_message_at', new Date().toISOString())
           $app.saveNoValidate(contact)
         } else {
-          $app
-            .logger()
-            .error('Evolution send failed', 'request_id', requestId, 'status', res.statusCode)
+          logFailure('error', 'Evolution send failed', 'status', res.statusCode)
         }
       } else {
-        $app.logger().error('Evolution config missing', 'request_id', requestId)
+        logFailure('error', 'Evolution config missing')
       }
     } else {
-      $app
-        .logger()
-        .error(
-          'AI provider returned no usable response',
-          'request_id',
-          requestId,
-          'provider',
-          provider,
-          'status',
-          completionRes.statusCode,
-        )
+      logFailure(
+        'error',
+        'AI provider returned no usable response',
+        'provider',
+        provider,
+        'status',
+        completionRes.statusCode,
+      )
     }
   } catch (_) {
-    $app
-      .logger()
-      .error('AI response failed', 'request_id', requestId, 'stage', stage, 'provider', provider)
+    logFailure('error', 'AI response failed', 'stage', stage, 'provider', provider)
   }
 
   e.next()
