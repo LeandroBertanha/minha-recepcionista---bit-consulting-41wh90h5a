@@ -11,6 +11,8 @@ export type AttentionContact = {
   last_message_at: string
   status: string
   agent_paused: boolean
+  human_resolved_by?: string
+  human_resolved_at?: string
   created: string
   updated: string
 }
@@ -37,5 +39,12 @@ export const assumeAttentionContact = (contactId: string) => {
   return pb.collection<AttentionContact>('whatsapp_contacts').update(contactId, {
     agent_paused: true,
     status: 'in_conversation',
+  })
+}
+
+export const resolveAttentionContact = (contactId: string) => {
+  requireUserId()
+  return pb.collection<AttentionContact>('whatsapp_contacts').update(contactId, {
+    status: 'resolved',
   })
 }

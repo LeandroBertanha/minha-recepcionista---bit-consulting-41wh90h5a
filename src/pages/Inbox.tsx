@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import pb from '@/lib/pocketbase/client'
+import { resolveAttentionContact } from '@/services/attention'
 import {
   getContacts,
   getMessages,
@@ -31,6 +32,7 @@ import {
   Square,
   Bot,
   BotOff,
+  CircleCheck,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -81,6 +83,7 @@ export default function Inbox({
   const [filteredContacts, setFilteredContacts] = useState<any[]>([])
   const [search, setSearch] = useState('')
   const [selectedContact, setSelectedContact] = useState<any>(null)
+  const [resolvingContact, setResolvingContact] = useState(false)
   const [messages, setMessages] = useState<any[]>([])
   const [text, setText] = useState('')
   const [loadingContacts, setLoadingContacts] = useState(true)
@@ -596,6 +599,48 @@ export default function Inbox({
     }
   }
 
+  const handleResolveContact = async () => {
+    const contact = selectedContact
+    if (
+      resolvingContact ||
+      !contact ||
+      contact.status === 'resolved' ||
+      !isRecordFromInstance(contact, instanceId, organizationId)
+    )
+      return
+
+    setResolvingContact(true)
+    try {
+      const updated = await resolveAttentionContact(contact.id)
+      if (
+        !mounted.current ||
+        currentScope.current !== scopeKey ||
+        currentInstanceId.current !== instanceId
+      )
+        return
+      setContacts((previous) => previous.map((item) => (item.id === updated.id ? updated : item)))
+      setSelectedContact((previous: any) => (previous?.id === updated.id ? updated : previous))
+      if (updated.human_resolved_at) {
+        toast({ title: 'Atendimento marcado como resolvido' })
+      } else {
+        toast({ variant: 'destructive', title: 'O horário da resolução não foi registrado' })
+      }
+    } catch {
+      if (
+        mounted.current &&
+        currentScope.current === scopeKey &&
+        currentInstanceId.current === instanceId
+      ) {
+        toast({
+          variant: 'destructive',
+          title: 'Não foi possível marcar o atendimento como resolvido',
+        })
+      }
+    } finally {
+      if (mounted.current) setResolvingContact(false)
+    }
+  }
+
   const triggerFileInput = (accept: string, type: 'image' | 'audio' | 'document') => {
     setFileType(type)
     if (fileInputRef.current) {
@@ -964,6 +1009,13 @@ export default function Inbox({
                   )}
                 </div>
                 <p className="text-[12px] text-zinc-500 truncate mt-0.5">{selectedContact.phone}</p>
+                {selectedContact.status === 'resolved' && (
+                  <p className="text-[12px] text-zinc-500">
+                    {selectedContact.human_resolved_at
+                      ? 'Resolução confirmada'
+                      : 'Encerrada no CRM'}
+                  </p>
+                )}
                 {humanAssumedBy && Number.isFinite(humanAssumedAt) && (
                   <p className="text-[12px] text-zinc-500 mt-0.5">
                     Último atendimento assumido por {humanAssumedName} em{' '}
@@ -971,6 +1023,27 @@ export default function Inbox({
                   </p>
                 )}
               </div>
+
+              {selectedContact.status !== 'resolved' &&
+                typeof selectedContact.human_resolved_at === 'string' && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Marcar como resolvida"
+                    title="Marcar como resolvida"
+                    disabled={resolvingContact}
+                    onClick={handleResolveContact}
+                    className="h-8 shrink-0 gap-1.5 px-2 text-xs text-brand-700 hover:bg-brand-50"
+                  >
+                    {resolvingContact ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <CircleCheck className="h-4 w-4" />
+                    )}
+                    <span className="hidden lg:inline">Marcar como resolvida</span>
+                  </Button>
+                )}
 
               <Button
                 variant="ghost"
