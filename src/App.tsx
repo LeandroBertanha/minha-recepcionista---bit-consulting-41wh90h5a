@@ -7,6 +7,9 @@ import { AgentWorkspaceDialog } from './components/agents/AgentWorkspaceDialog'
 import { Toaster } from './components/ui/toaster'
 import { KnowledgeView } from './components/KnowledgeView'
 import { OperationalIndicators } from './components/OperationalIndicators'
+import { IndicatorAccessManager } from './components/IndicatorAccessManager'
+import { IndicatorClientPanel } from './components/IndicatorClientPanel'
+import { getIndicatorDirectory, type IndicatorDirectory } from './services/operational-indicators'
 import { ProductLogo } from './components/ProductLogo'
 import { HeroReveal } from './landing/components/HeroReveal'
 import { getAiAgents, updateAiAgent, type AiAgent } from './services/ai_agents'
@@ -150,6 +153,7 @@ function DashboardApp() {
   const [dark, setDark] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [tenant, setTenant] = useState<{ id: string; name: string; role: string } | null>(null)
+  const [indicatorDirectory, setIndicatorDirectory] = useState<IndicatorDirectory | null>(null)
   const [tenantLoading, setTenantLoading] = useState(true)
   const [tenantError, setTenantError] = useState('')
   const [attentionRows, setAttentionRows] = useState<AttentionRow[]>([])
@@ -164,13 +168,24 @@ function DashboardApp() {
       if (!user?.id) return
       setTenantLoading(true)
       setTenantError('')
+      setTenant(null)
+      setIndicatorDirectory(null)
 
       try {
-        const membership = await pb
-          .collection('organization_members')
-          .getFirstListItem('user_id = "' + user.id + '" && status = "active"', {
-            expand: 'organization_id',
-          })
+        const directory = await getIndicatorDirectory().catch(() => null)
+        if (!mounted) return
+        setIndicatorDirectory(directory)
+        if (directory?.role === 'client' || directory?.role === 'blocked') return
+
+        const membership = await pb.collection('organization_members').getFirstListItem(
+          pb.filter(
+            'user_id = {:userId} && status = "active" && organization_id.status = "active"',
+            {
+              userId: user.id,
+            },
+          ),
+          { expand: 'organization_id' },
+        )
         const organization = membership.expand?.organization_id
         if (!organization) throw new Error('Organização não encontrada')
 
@@ -181,10 +196,16 @@ function DashboardApp() {
             role: membership.role,
           })
         }
-      } catch (_error) {
+      } catch (error) {
         if (mounted) {
           setTenant(null)
-          setTenantError('Seu usuário ainda não possui acesso ativo a uma empresa.')
+          const notFound =
+            !!error && typeof error === 'object' && 'status' in error && error.status === 404
+          setTenantError(
+            notFound
+              ? 'Não encontramos o acesso ativo para este login.'
+              : 'Não foi possível consultar seu acesso. Atualize a página para tentar novamente.',
+          )
         }
       } finally {
         if (mounted) setTenantLoading(false)
@@ -272,6 +293,17 @@ function DashboardApp() {
           <p className="mt-4 text-sm font-semibold">Carregando sua empresa...</p>
         </div>
       </div>
+    )
+  }
+
+  if (indicatorDirectory?.role === 'client' || indicatorDirectory?.role === 'blocked') {
+    return (
+      <IndicatorClientPanel
+        directory={indicatorDirectory}
+        dark={dark}
+        toggleTheme={() => setDark((value) => !value)}
+        signOut={signOut}
+      />
     )
   }
 
@@ -441,14 +473,21 @@ function DashboardApp() {
                 <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{tenant.name}</p>
               </div>
             )}
-            {(active === 'dashboard' || active === 'analytics') && (
+            {(active === 'dashboard' || active === 'analytics') && indicatorDirectory && (
               <div className="mx-auto max-w-[1600px]">
                 <OperationalIndicators
                   key={tenant.id}
-                  organizationId={tenant.id}
+                  directory={indicatorDirectory}
+                  initialOrganizationId={indicatorDirectory.role === 'admin' ? '' : tenant.id}
                   detailed={active === 'analytics'}
                 />
               </div>
+            )}
+            {(active === 'dashboard' || active === 'analytics') && !indicatorDirectory && (
+              <p role="alert" className="mx-auto max-w-[1600px] text-sm">
+                Não foi possível carregar o acesso aos indicadores. Atualize a página para tentar
+                novamente.
+              </p>
             )}
             {active === 'dashboard' && (
               <AttentionPreview
@@ -497,9 +536,9 @@ function DashboardApp() {
                 <p className="mt-1 font-semibold">
                   {displayName} · {roleLabel}
                 </p>
-                <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400">
-                  Gestão de membros e filas em desenvolvimento.
-                </p>
+                {indicatorDirectory?.role === 'admin' && (
+                  <IndicatorAccessManager companies={indicatorDirectory.companies} />
+                )}
               </section>
             )}
             {(active === 'journeys' || active === 'quality') && <PendingModule id={active} />}
@@ -1028,14 +1067,9 @@ function AuthenticatedApp() {
                 />
               </div>
               <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <label htmlFor="login-password" className="text-sm font-semibold">
-                    Senha
-                  </label>
-                  <span className="font-machine text-[10px] uppercase tracking-[0.12em] text-neutral-400">
-                    Acesso administrativo
-                  </span>
-                </div>
+                <label htmlFor="login-password" className="mb-2 block text-sm font-semibold">
+                  Senha
+                </label>
                 <input
                   id="login-password"
                   type="password"
