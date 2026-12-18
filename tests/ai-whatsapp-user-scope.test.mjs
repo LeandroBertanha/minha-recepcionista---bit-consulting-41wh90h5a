@@ -36,6 +36,10 @@ async function execute({
   agentConfiguration = {},
   openAiKey = 'server-fixture-key',
   textSendError,
+  textSendStatus = 201,
+  replyParts = ['Resposta isolada'],
+  attempts = 1,
+  mirrorFails = false,
 } = {}) {
   const current = record({
     id: 'incoming-richard', direction: 'in', user_id: messageUser,
@@ -58,6 +62,8 @@ async function execute({
   const calls = []
   const queries = []
   const saves = []
+  const usage = []
+  const deliveryEvents = []
   const logs = []
   const consoleLogs = []
   let nextCount = 0
@@ -70,7 +76,13 @@ async function execute({
       error: (message) => consoleLogs.push(['error', message]),
     },
     $apis: { requireAuth: () => 'auth-middleware' },
-    Record: class { constructor() { return record({ id: 'new-ai-message' }) } },
+    Record: class {
+      constructor(collection) {
+        const row = record({ id: 'new-ai-message' })
+        row.collection = collection.name
+        return row
+      }
+    },
     $security: {
       randomString: () => 'fixture-id',
       sha256: (value) => createHash('sha256').update(value).digest('hex'),
@@ -96,7 +108,24 @@ async function execute({
         return (collection === 'ai_agents' ? agents : messages).filter((row) => matches(row, filter, params)).slice(offset, offset + limit)
       },
       findCollectionByNameOrId: (name) => ({ name }),
-      saveNoValidate(row) { saves.push({ ...row.values }) },
+      findFirstRecordByFilter(name, _filter, params) {
+        assert.equal(name, 'ai_reply_usage')
+        const existing = usage.find((row) =>
+          row.instance_id === params.instanceId && row.reply_id === params.replyId,
+        )
+        if (!existing) throw new Error('Consumo não encontrado')
+        return existing
+      },
+      save(row) {
+        assert.equal(row.collection, 'ai_reply_usage')
+        if (usage.some((entry) => entry.reply_id === row.values.reply_id)) throw new Error('duplicado')
+        deliveryEvents.push('token registrado')
+        usage.push({ ...row.values })
+      },
+      saveNoValidate(row) {
+        if (mirrorFails && row.collection === 'whatsapp_messages') throw new Error('espelho duplicado')
+        saves.push({ ...row.values })
+      },
       logger: () => ({
         error: (...args) => logs.push(args),
         info: (...args) => logs.push(args),
@@ -115,7 +144,7 @@ async function execute({
               output: [
                 {
                   type: 'message',
-                  content: [{ type: 'output_text', text: 'Resposta isolada' }],
+                  content: replyParts.map((text) => ({ type: 'output_text', text })),
                 },
               ],
             },
@@ -123,14 +152,17 @@ async function execute({
         }
         if (call.url === 'https://evolution.example.test/message/sendText/session-richard') {
           if (textSendError) throw textSendError
-          return { statusCode: 201, json: { key: { id: 'ai-provider-id' } } }
+          if (textSendStatus === 200 || textSendStatus === 201) deliveryEvents.push('envio aceito')
+          return { statusCode: textSendStatus, json: { key: { id: 'ai-provider-id' } } }
         }
         throw new Error('Chamada externa inesperada')
       },
     },
   })
-  await handler({ record: current, next: () => { nextCount++ } })
-  return { calls, queries, saves, nextCount, logs, consoleLogs }
+  for (let i = 0; i < attempts; i++) {
+    await handler({ record: current, next: () => { nextCount++ } })
+  }
+  return { calls, queries, saves, usage, deliveryEvents, nextCount, logs, consoleLogs }
 }
 
 for (const [description, fixture] of [
@@ -200,6 +232,7 @@ test('áudio sem transcrição não dispara uma resposta especulativa', async ()
 
   assert.equal(result.calls.some((call) => /openai\.com|evolution\.example/.test(call.url)), false)
   assert.equal(result.saves.length, 0)
+  assert.equal(result.usage.length, 0)
   assert.equal(result.nextCount, 1)
 })
 
@@ -221,6 +254,7 @@ test('falha de transporte no envio usa a referência do webhook sem expor a exce
   const result = await execute({ textSendError: error })
 
   assert.equal(result.saves.length, 0)
+  assert.equal(result.usage.length, 0)
   assert.equal(result.nextCount, 1)
   assert.deepEqual(result.logs, [[
     'AI response failed', 'request_id',
@@ -258,6 +292,36 @@ test('transferência humana pausa a conversa e avisa a equipe sem chamar o prove
     delay: 0,
   })
   assert.ok(result.saves.some((row) => row.agent_paused === true && row.status === 'waiting'))
+  assert.equal(result.usage.length, 0)
   assert.equal(result.nextCount, 1)
+})
+
+test('uma rodada com duas partes registra um token somente após o envio aceito', async () => {
+  const result = await execute({ replyParts: ['Primeira parte', 'Segunda parte'] })
+
+  assert.deepEqual(result.deliveryEvents, ['envio aceito', 'token registrado'])
+  assert.equal(result.usage.length, 1)
+  assert.equal(result.usage[0].instance_id, 'richard-instance')
+  assert.equal(result.usage[0].organization_id, 'company-1')
+  assert.deepEqual(Object.keys(result.usage[0]).sort(), [
+    'id', 'instance_id', 'organization_id', 'reply_id',
+  ])
+  assert.equal(result.saves.find((row) => row.direction === 'out')?.body, 'Primeira parte\nSegunda parte')
+})
+
+test('reprocessamento da rodada e colisão no espelho preservam um único token', async () => {
+  const result = await execute({ attempts: 2, mirrorFails: true })
+
+  assert.equal(result.usage.length, 1)
+  assert.deepEqual(result.deliveryEvents, ['envio aceito', 'token registrado', 'envio aceito'])
+  assert.equal(result.logs.some(([message]) => message === 'AI reply usage could not be recorded'), false)
+})
+
+test('envio recusado pela Evolution não consome token', async () => {
+  const result = await execute({ textSendStatus: 503 })
+
+  assert.deepEqual(result.deliveryEvents, [])
+  assert.equal(result.usage.length, 0)
+  assert.equal(result.saves.length, 0)
 })
 

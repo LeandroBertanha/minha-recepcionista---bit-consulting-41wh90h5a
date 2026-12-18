@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BarChart3, Clock3, Download, MessageCircle, RefreshCw, UserCheck } from 'lucide-react'
+import { BarChart3, Clock3, Coins, MessageCircle, RefreshCw, UserCheck } from 'lucide-react'
 import {
   getOperationalReport,
   type OperationalReport,
@@ -23,49 +23,6 @@ function formatDuration(seconds: number | null) {
   const minutes = Math.floor(rounded / 60)
   if (minutes < 60) return `${minutes} min ${rounded % 60} s`
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
-}
-
-function exportReport(report: OperationalReport) {
-  const csvCell = (cell: string | number | null) => {
-    if (typeof cell !== 'string') return cell === null ? '' : String(cell).replace('.', ',')
-    const formula = /^[=+@-]/.test(cell.trimStart()) || cell.charCodeAt(0) < 32
-    const text = formula ? "'" + cell : cell
-    return '"' + text.replace(/"/g, '""') + '"'
-  }
-  const metrics = (row: OperationalReport['totals']) => [
-    row.conversations,
-    row.inbound,
-    row.outbound,
-    row.answered,
-    row.assumed,
-    row.waiting,
-    row.averageReplySeconds === null ? null : Math.round(row.averageReplySeconds),
-  ]
-  const dates = [fullDate.format(report.start), fullDate.format(report.end)]
-  const rows = [
-    [
-      'Início',
-      'Fim',
-      'Recepcionista',
-      'Sessão',
-      'Conversas recebidas',
-      'Mensagens recebidas',
-      'Mensagens enviadas',
-      'Conversas respondidas',
-      'Contatos assumidos',
-      'Em espera no CRM',
-      'Tempo médio da primeira resposta (segundos)',
-    ],
-    [...dates, 'Total', '', ...metrics(report.totals)],
-    ...report.sessions.map((row) => [...dates, row.name, row.instanceName, ...metrics(row)]),
-  ]
-  const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(';')).join('\r\n')
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'indicadores-ai-recepcionista.csv'
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export function OperationalIndicators({
@@ -129,6 +86,15 @@ export function OperationalIndicators({
       icon: BarChart3,
       note: 'Status atual das conversas',
     },
+    {
+      label: 'Tokens gastos',
+      value: totals.tokensSpent === null ? '—' : number.format(totals.tokensSpent),
+      icon: Coins,
+      note:
+        totals.tokensSpent === null
+          ? 'Consumo indisponível. Tente atualizar.'
+          : 'Uma rodada de resposta enviada conta 1 token, mesmo em partes.',
+    },
   ]
 
   return (
@@ -166,14 +132,6 @@ export function OperationalIndicators({
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> Atualizar
           </button>
-          <button
-            type="button"
-            onClick={() => report && exportReport(report)}
-            disabled={!report}
-            className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-sm font-bold text-[#0A0A0A] disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" /> Exportar CSV
-          </button>
         </div>
       </div>
       {!current && (
@@ -191,7 +149,7 @@ export function OperationalIndicators({
       )}
       {report && cards && report.sessions.length > 0 && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
             {cards.map(({ icon: Icon, label, value, note }) => (
               <article key={label} className={panel}>
                 <Icon aria-hidden="true" className="h-5 w-5 text-[#128C7E] dark:text-[#25D366]" />
@@ -204,10 +162,10 @@ export function OperationalIndicators({
           <article className={panel}>
             <h3 className="font-semibold">Mensagens por dia</h3>
             <p className={muted}>
-                {number.format(report.totals.inbound)}{' '}
-                {report.totals.inbound === 1 ? 'recebida' : 'recebidas'} e{' '}
-                {number.format(report.totals.outbound)}{' '}
-                {report.totals.outbound === 1 ? 'enviada' : 'enviadas'} no período
+              {number.format(report.totals.inbound)}{' '}
+              {report.totals.inbound === 1 ? 'recebida' : 'recebidas'} e{' '}
+              {number.format(report.totals.outbound)}{' '}
+              {report.totals.outbound === 1 ? 'enviada' : 'enviadas'} no período
             </p>
             {report.totals.inbound + report.totals.outbound === 0 ? (
               <p className="mt-5 text-sm">Nenhuma mensagem registrada neste período.</p>
@@ -278,6 +236,7 @@ export function OperationalIndicators({
                         'Assumidas',
                         'Em espera',
                         'Tempo médio',
+                        'Tokens gastos',
                       ].map((label) => (
                         <th key={label} scope="col" className="px-2 py-3 font-medium">
                           {label}
@@ -305,6 +264,9 @@ export function OperationalIndicators({
                           ),
                         )}
                         <td className="px-2 py-3">{formatDuration(row.averageReplySeconds)}</td>
+                        <td className="px-2 py-3 tabular-nums">
+                          {row.tokensSpent === null ? '—' : number.format(row.tokensSpent)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

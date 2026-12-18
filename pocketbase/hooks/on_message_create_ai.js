@@ -198,6 +198,28 @@ onRecordAfterCreateSuccess(async (e) => {
     $app.logger()[level](message, 'request_id', requestId, ...fields)
   }
 
+  const recordReplyUsage = () => {
+    // O mesmo evento de entrada identifica a rodada inteira, inclusive em reprocessamentos.
+    const replyId = $security.sha256(instanceId + ':' + msg.id)
+    try {
+      const usage = new Record($app.findCollectionByNameOrId('ai_reply_usage'))
+      usage.set('organization_id', organizationId)
+      usage.set('instance_id', instanceId)
+      usage.set('reply_id', replyId)
+      $app.save(usage)
+    } catch (_) {
+      try {
+        $app.findFirstRecordByFilter(
+          'ai_reply_usage',
+          'instance_id = {:instanceId} && reply_id = {:replyId}',
+          { instanceId, replyId },
+        )
+      } catch (_) {
+        logFailure('error', 'AI reply usage could not be recorded', 'stage', 'usage_save')
+      }
+    }
+  }
+
   if (!organizationId) {
     logFailure('error', 'Incoming message without organization')
     return e.next()
@@ -498,6 +520,8 @@ onRecordAfterCreateSuccess(async (e) => {
         })
 
         if (res.statusCode === 200 || res.statusCode === 201) {
+          // O consumo é gravado após o aceite do envio, independentemente do espelho da mensagem.
+          recordReplyUsage()
           stage = 'delivery_save'
           let messageId = 'msg_' + $security.randomString(10)
           if (res.json && res.json.key && res.json.key.id) messageId = res.json.key.id

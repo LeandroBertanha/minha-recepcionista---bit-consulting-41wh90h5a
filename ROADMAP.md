@@ -11,7 +11,7 @@
 ## Alterações desta revisão
 
 - A recepcionista transcreve o áudio recebido e usa a transcrição para responder por texto. A mudança precisa ser conferida no Skip após a implantação.
-- Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. O painel oferece períodos de 7, 14 e 30 dias, volume diário, primeira resposta, atribuições humanas, estado de espera e exportação CSV.
+- Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. O painel oferece períodos de 7, 14 e 30 dias, volume diário, primeira resposta, atribuições humanas, estado de espera e tokens gastos.
 - Conhecimento lista as fontes cadastradas e indica quais arquivos têm texto disponível para a IA. Os controles de inclusão ficam na configuração da recepcionista.
 - Equipe mostra o vínculo do usuário com a empresa. Configurações permite alterar o tema.
 
@@ -19,7 +19,7 @@
 
 | Prioridade | Entrega | Condição de aceite |
 | --- | --- | --- |
-| P0 | Validar esta revisão no Skip | Enviar áudio de teste após o deploy e receber resposta em texto. Conferir contagens e CSV com dados de uma sessão autorizada. |
+| P0 | Validar esta revisão no Skip | Aplicar a migração 0021 e conferir o contador em uma sessão autorizada. Verificar que uma rodada de resposta em texto acrescenta um token após o envio confirmado. |
 | P0 | Homologar a fila humana em produção | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões. |
 | P1 | Confirmar a correlação da IA no Console | Encontrar o mesmo `request_id` do webhook em uma falha de resposta ou envio simulada com controle. |
 | P1 | Validar continuidade da Evolution | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento. |
@@ -33,4 +33,5 @@
 - Conversas recebidas contam contatos distintos por sessão com entrada registrada no período.
 - Conversas respondidas têm um envio posterior à primeira entrada daquele contato na sessão, dentro do período. O tempo médio usa somente as conversas com resposta.
 - Assumidas conta contatos cuja última atribuição registrada está no período. Em espera mostra o estado atual no CRM.
+- Tokens gastos é o consumo do produto. Cada rodada de resposta automática aceita para envio registra um token, inclusive quando a resposta tem várias partes. A contagem começa com a ativação do contador.
 - O relatório considera as sessões do login na empresa selecionada. Os períodos seguem o calendário do navegador.

@@ -51,14 +51,20 @@ test('conta conversas por sessão, associa a primeira resposta e descarta evento
     { instance_id: 'a', status: 'waiting', human_assumed_at: day(17, 11).toISOString() },
     { instance_id: 'b', status: 'in_conversation', human_assumed_at: day(11, 10).toISOString() },
     { instance_id: 'other-user', status: 'waiting', human_assumed_at: day(18, 11).toISOString() },
+  ], [
+    { instance_id: 'a', created: day(18, 10, 8).toISOString() },
+    { instance_id: 'b', created: day(11, 23, 59).toISOString() },
+    { instance_id: 'other-user', created: day(18, 9).toISOString() },
   ])
 
   assert.deepEqual(JSON.parse(JSON.stringify(report.totals)), {
     inbound: 4, outbound: 4, conversations: 3, answered: 2, assumed: 1, waiting: 1,
-    averageReplySeconds: 90,
+    tokensSpent: 1, averageReplySeconds: 90,
   })
   assert.equal(report.sessions[0].averageReplySeconds, 180)
+  assert.equal(report.sessions[0].tokensSpent, 1)
   assert.equal(report.sessions[1].averageReplySeconds, 0)
+  assert.equal(report.sessions[1].tokensSpent, 0)
   assert.equal(report.daily.length, 7)
   assert.equal(report.daily[0].date.getDate(), 12)
   assert.equal(report.daily[0].inbound, 1)
@@ -87,7 +93,7 @@ test('relatório consulta somente metadados de sessões próprias na empresa sel
   })
   const report = await service.getOperationalReport('company', 14)
 
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 3)
   for (const { filter, fields } of requests) {
     assert.match(filter.expression, /organization_id = \{:organizationId\}/)
     assert.match(filter.expression, /instance_id\.user_id = \{:userId\}/)
@@ -96,8 +102,32 @@ test('relatório consulta somente metadados de sessões próprias na empresa sel
     assert.doesNotMatch(fields, /body|media_file|remote_jid|phone|caption/)
   }
   assert.match(requests[0].filter.expression, /sent_at >= \{:start\}/)
+  assert.equal(requests[2].name, 'ai_reply_usage')
+  assert.match(requests[2].filter.expression, /created >= \{:start\} && created <= \{:end\}/)
   assert.equal(report.daily.length, 14)
   assert.equal(report.sessions[0].name, 'Bia')
   assert.equal(report.totals.conversations, 0)
   assert.equal(report.totals.averageReplySeconds, null)
+  assert.equal(report.totals.tokensSpent, 0)
+})
+
+test('falha ao consultar consumo não exibe zero nem descarta os demais indicadores', async () => {
+  const report = await loadService({
+    pb: {
+      authStore: { record: { id: 'owner' } },
+      filter: () => '',
+      collection: (name) => ({
+        async getFullList() {
+          if (name === 'ai_reply_usage') throw new Error('Consumo indisponível')
+          return name === 'whatsapp_contacts' ? [{ instance_id: 'mine', status: 'waiting' }] : []
+        },
+      }),
+    },
+    getInstances: async () => [{ id: 'mine', instance_name: 'WhatsApp' }],
+    getOrganizationAgentNames: async () => [],
+  }).getOperationalReport('company', 7)
+
+  assert.equal(report.totals.waiting, 1)
+  assert.equal(report.totals.tokensSpent, null)
+  assert.equal(report.sessions[0].tokensSpent, null)
 })
