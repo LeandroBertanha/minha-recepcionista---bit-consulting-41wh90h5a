@@ -35,6 +35,7 @@ async function execute({
   messageType = 'text',
   agentConfiguration = {},
   openAiKey = 'server-fixture-key',
+  completionStatus = 200,
   textSendError,
   textSendStatus = 201,
   replyParts = ['Resposta isolada'],
@@ -139,7 +140,7 @@ async function execute({
         if (call.url === 'https://httpbin.org/delay/7') return { statusCode: 200 }
         if (call.url === 'https://api.openai.com/v1/responses') {
           return {
-            statusCode: 200,
+            statusCode: completionStatus,
             json: {
               output: [
                 {
@@ -323,5 +324,17 @@ test('envio recusado pela Evolution não consome token', async () => {
   assert.deepEqual(result.deliveryEvents, [])
   assert.equal(result.usage.length, 0)
   assert.equal(result.saves.length, 0)
+  const requestId = 'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24)
+  assert.deepEqual(result.consoleLogs, [[
+    'error', `Evolution send failed request_id=${requestId} stage=evolution_text_send status=503`,
+  ]])
+})
+
+test('falha HTTP do provedor registra a etapa de geração e interrompe o envio', async () => {
+  const result = await execute({ completionStatus: 429 })
+
+  assert.equal(result.usage.length, 0)
+  assert.equal(result.calls.some((call) => call.url.includes('/message/sendText/')), false)
+  assert.match(result.consoleLogs[0][1], /stage=completion_request status=429$/)
 })
 

@@ -316,6 +316,12 @@ routerAdd('POST', '/backend/v1/webhook/evolution', (e) => {
       }
 
       $app.saveNoValidate(msgRecord)
+      if (!fromMe) {
+        // O hook de resposta também usa este identificador de correlação.
+        const event = 'Evolution inbound message saved'
+        console.log(event + ' request_id=' + requestId + ' stage=message_save')
+        $app.logger().info(event, 'request_id', requestId, 'stage', 'message_save')
+      }
     }
   } catch (_) {
     error('Evolution webhook processing failed', 'stage', stage)

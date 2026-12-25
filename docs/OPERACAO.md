@@ -19,6 +19,16 @@
 5. Use apenas `status`, a categoria normalizada `reason`, `instanceId` e `type` para o diagnóstico.
    Não copie chaves, segredos, telefone ou conteúdo da conversa para chamados.
 
+### Resposta automática
+
+1. No Console do Skip, localize `Evolution inbound message saved` pelo horário do recebimento.
+2. Busque pelo mesmo `request_id=wa_…` para localizar uma eventual falha da IA. A ordem dos dois
+   registros pode variar conforme a execução do hook acionado pelo salvamento da mensagem.
+3. Use `stage=completion_request` para uma falha HTTP do provedor, `stage=completion_parse` para
+   uma resposta sem texto utilizável e `stage=evolution_text_send` para uma falha no envio.
+4. Confira `status` quando houver resposta HTTP. O registro de recebimento confirma que a mensagem
+   foi gravada. Para confirmar o envio, confira a conversa e o consumo.
+
 ## Monitoramento de conexão
 
 O cron `whatsapp_connection_health` executa a cada 15 minutos. Ele gera aviso quando uma instância

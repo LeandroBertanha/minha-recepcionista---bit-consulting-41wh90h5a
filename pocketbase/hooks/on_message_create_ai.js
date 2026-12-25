@@ -546,15 +546,17 @@ onRecordAfterCreateSuccess(async (e) => {
           contact.set('last_message_at', new Date().toISOString())
           $app.saveNoValidate(contact)
         } else {
-          logFailure('error', 'Evolution send failed', 'status', res.statusCode)
+          logFailure('error', 'Evolution send failed', 'stage', stage, 'status', res.statusCode)
         }
       } else {
-        logFailure('error', 'Evolution config missing')
+        logFailure('error', 'Evolution config missing', 'stage', stage)
       }
     } else {
       logFailure(
         'error',
         'AI provider returned no usable response',
+        'stage',
+        completionRes.statusCode === 200 ? stage : 'completion_request',
         'provider',
         provider,
         'status',

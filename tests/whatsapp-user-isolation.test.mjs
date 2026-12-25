@@ -318,6 +318,7 @@ function webhookHarness({
   vm.runInNewContext(webhookSource, {
     routerAdd: (_method, _path, handler) => { route = handler },
     console: {
+      log: (message) => consoleLogs.push(['info', message]),
       warn: (message) => consoleLogs.push(['warn', message]),
       error: (message) => consoleLogs.push(['error', message]),
     },
@@ -359,6 +360,7 @@ function webhookHarness({
         if (list && !list.some((existing) => existing.id === row.id)) list.push(row)
       },
       logger: () => ({
+        info: (...args) => logs.push(args),
         error: (...args) => logs.push(args),
         warn: (...args) => logs.push(args),
       }),
@@ -464,7 +466,15 @@ test('webhook baixa, transcreve e protege o áudio antes de acionar a IA', () =>
   assert.equal(message.getString('type'), 'audio')
   assert.equal(message.getString('body'), 'Áudio transcrito com sucesso')
   assert.deepEqual(message.values.media_file, { name: 'audio.ogg', size: 4 })
-  assert.deepEqual(h.consoleLogs, [])
+  const requestId = 'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24)
+  assert.deepEqual(h.consoleLogs, [[
+    'info', `Evolution inbound message saved request_id=${requestId} stage=message_save`,
+  ]])
+  assert.deepEqual(h.logs, [[
+    'Evolution inbound message saved', 'request_id', requestId, 'stage', 'message_save',
+  ]])
+  assert.equal(h.emit('session-richard', audioEvent).body.duplicate, true)
+  assert.equal(h.consoleLogs.length, 1)
 })
 
 test('falha ao baixar a mídia registra o HTTP e omite a resposta privada da Evolution', () => {
@@ -475,7 +485,7 @@ test('falha ao baixar a mídia registra o HTTP e omite a resposta privada da Evo
   assert.equal(h.emit('session-richard', audioEvent).status, 200)
   assert.equal(h.httpCalls.length, 1)
   assert.equal(h.messages[0].getString('type'), 'audio')
-  assert.deepEqual(h.logs, [[
+  assert.deepEqual(h.logs.filter(([event]) => event !== 'Evolution inbound message saved'), [[
     'Evolution media download failed', 'request_id',
     'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
     'status', 502,
@@ -490,12 +500,12 @@ test('falha na transcrição mantém o áudio original e registra a etapa sem o 
   assert.equal(h.emit('session-richard', audioEvent).status, 200)
   assert.equal(h.messages[0].getString('body'), '')
   assert.deepEqual(h.messages[0].values.media_file, { name: 'audio.ogg', size: 4 })
-  assert.deepEqual(h.logs, [[
+  assert.deepEqual(h.logs.filter(([event]) => event !== 'Evolution inbound message saved'), [[
     'Audio transcription returned no text', 'request_id',
     'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
     'status', 429,
   ]])
-  assert.deepEqual(h.consoleLogs, [[
+  assert.deepEqual(h.consoleLogs.filter(([level]) => level !== 'info'), [[
     'warn', `Audio transcription returned no text request_id=${h.logs[0][2]} stage=transcription`,
   ]])
 })
