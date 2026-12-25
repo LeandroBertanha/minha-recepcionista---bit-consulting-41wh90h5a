@@ -11,6 +11,7 @@
 ## Alterações desta revisão
 
 - Os hooks de recebimento e resposta passaram em um teste integrado local com OpenAI e Evolution simuladas. O áudio recebido foi transcrito e respondido em texto, com um token após o aceite do envio. Em caso de recusa do envio, o teste confirmou zero tokens e o mesmo `request_id` do recebimento no log de erro.
+- A IA consulta a pausa novamente após a espera por mensagens e antes de enviar a resposta. O teste local confirmou que assumir o atendimento nesses intervalos impede o envio automático e o consumo. Se a Evolution já recebeu a solicitação, o registro do envio preserva a atribuição e a pausa mais recentes.
 - Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. Os filtros de 7, 14, 30 dias e período personalizado foram publicados. O painel mostra volume diário, primeira resposta, atribuições humanas, estado de espera e tokens gastos.
 - A caixa de entrada oferece resolução manual. A migração 0022 adiciona a autoria e o horário do último encerramento. O painel usa essa confirmação, e a rotina do CRM deixa de encerrar conversas por inatividade ou falha na classificação.
 - Conhecimento lista as fontes cadastradas e indica quais arquivos têm texto disponível para a IA. Os controles de inclusão ficam na configuração da recepcionista.
