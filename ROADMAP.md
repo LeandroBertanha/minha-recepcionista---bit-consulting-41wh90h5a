@@ -10,18 +10,18 @@
 
 ## Alterações desta revisão
 
-- A recepcionista transcreve o áudio recebido e usa a transcrição para responder por texto. A mudança precisa ser conferida no Skip após a implantação.
+- Os hooks de recebimento e resposta passaram em um teste integrado local com OpenAI e Evolution simuladas. O áudio recebido foi transcrito e respondido em texto, com um token após o aceite do envio. Em caso de recusa do envio, o teste confirmou zero tokens e o mesmo `request_id` do recebimento no log de erro.
 - Visão geral e Indicadores usam mensagens, contatos e sessões do PocketBase. Os filtros de 7, 14, 30 dias e período personalizado foram publicados. O painel mostra volume diário, primeira resposta, atribuições humanas, estado de espera e tokens gastos.
 - A caixa de entrada oferece resolução manual. A migração 0022 adiciona a autoria e o horário do último encerramento. O painel usa essa confirmação, e a rotina do CRM deixa de encerrar conversas por inatividade ou falha na classificação.
 - Conhecimento lista as fontes cadastradas e indica quais arquivos têm texto disponível para a IA. Os controles de inclusão ficam na configuração da recepcionista.
 - A v0.0.90 publicou filtros por empresa e recepcionista e a gestão de acessos aos indicadores em Equipe. A migração 0023 foi aplicada. A consulta do cliente é limitada à recepcionista vinculada ao login. Configurações permite alterar o tema.
+- Na produção, a administração conferiu os filtros da Bit Consulting e da Bia. O login de teste viu apenas os indicadores da Bia, e a suspensão bloqueou o acesso de uma sessão que já estava autenticada.
 
 ## Pendências por prioridade
 
 | Prioridade | Entrega                                     | Condição de aceite                                                                                                                                                  |
 | ---------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P0         | Homologar indicadores e acessos em produção | Conferir os filtros com o login de administração e confirmar que um cliente de teste consulta apenas a recepcionista vinculada, inclusive após suspensão.           |
-| P0         | Validar consumo em uma sessão autorizada    | A migração 0021 está aplicada. Confirmar que uma rodada de resposta em texto acrescenta um token após o envio confirmado.                                           |
+| P0         | Validar áudio e consumo em produção         | A migração 0021 está aplicada. Em uma sessão de teste autorizada, enviar um áudio, conferir a resposta em texto e confirmar o acréscimo de um token nos indicadores. |
 | P0         | Homologar a fila humana em produção         | Confirmar a transferência, a atribuição do atendente, a resposta manual, o retorno à IA e o isolamento entre sessões.                                               |
 | P1         | Confirmar a correlação da IA no Console     | Conferir o mesmo `request_id` no registro de recebimento e em uma falha controlada da IA ou do envio. A correlação foi validada localmente com respostas simuladas. |
 | P1         | Validar continuidade da Evolution           | Confirmar a persistência e testar, em janela combinada, um reinício sem exigir novo pareamento.                                                                     |
