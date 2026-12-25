@@ -225,7 +225,7 @@ onRecordAfterCreateSuccess(async (e) => {
     return e.next()
   }
 
-  const contact = $app.findRecordById('whatsapp_contacts', contactId)
+  let contact = $app.findRecordById('whatsapp_contacts', contactId)
   const messageInstance = $app.findRecordById('whatsapp_instances', instanceId)
   const sessionUserId = messageInstance.getString('user_id')
   if (
@@ -262,6 +262,13 @@ onRecordAfterCreateSuccess(async (e) => {
 
   if (newestMsg && newestMsg.id !== msg.id) {
     // Another message arrived after this one. Abort this execution to let the newer one handle it.
+    return e.next()
+  }
+
+  try {
+    contact = $app.findRecordById('whatsapp_contacts', contactId)
+  } catch (_) {
+    logFailure('error', 'AI contact refresh failed', 'stage', 'handoff_check')
     return e.next()
   }
 
@@ -502,6 +509,11 @@ onRecordAfterCreateSuccess(async (e) => {
 
       if (evoUrl && evoKey) {
         const evoUrlSanitized = evoUrl.endsWith('/') ? evoUrl.slice(0, -1) : evoUrl
+        // O atendimento pode ter sido assumido enquanto o provedor gerava a resposta.
+        stage = 'handoff_check'
+        contact = $app.findRecordById('whatsapp_contacts', contactId)
+        if (contact.getBool('agent_paused')) return e.next()
+
         stage = 'evolution_text_send'
         const res = $http.send({
           url: evoUrlSanitized + '/message/sendText/' + instanceName,
@@ -542,19 +554,23 @@ onRecordAfterCreateSuccess(async (e) => {
           msgRecord.set('sent_at', new Date().toISOString())
           $app.saveNoValidate(msgRecord)
 
+          // Preserve a pausa e a atribuição feitas enquanto o envio estava em andamento.
+          contact = $app.findRecordById('whatsapp_contacts', contactId)
           contact.set('last_message', reply)
           contact.set('last_message_at', new Date().toISOString())
           $app.saveNoValidate(contact)
         } else {
-          logFailure('error', 'Evolution send failed', 'status', res.statusCode)
+          logFailure('error', 'Evolution send failed', 'stage', stage, 'status', res.statusCode)
         }
       } else {
-        logFailure('error', 'Evolution config missing')
+        logFailure('error', 'Evolution config missing', 'stage', stage)
       }
     } else {
       logFailure(
         'error',
         'AI provider returned no usable response',
+        'stage',
+        completionRes.statusCode === 200 ? stage : 'completion_request',
         'provider',
         provider,
         'status',

@@ -5,10 +5,11 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const readHook = (name) => readFile(new URL(`../pocketbase/hooks/${name}.js`, import.meta.url), 'utf8')
-const [sendSource, logoutSource, webhookSource] = await Promise.all([
+const [sendSource, logoutSource, webhookSource, aiSource] = await Promise.all([
   readHook('message_send'),
   readHook('instance_logout'),
   readHook('webhook_evolution'),
+  readHook('on_message_create_ai'),
 ])
 
 const apiUrl = 'https://evolution.example.test'
@@ -19,6 +20,7 @@ function record(values) {
   return {
     id: values.id,
     values,
+    get: (field) => values[field],
     getString: (field) => String(values[field] ?? ''),
     getBool: (field) => values[field] === true,
     set: (field, value) => { values[field] = value },
@@ -297,6 +299,7 @@ test('logout sem associação ativa não chama o provedor', () => {
 function webhookHarness({
   mediaResponse = { statusCode: 200, json: { base64: 'AQIDBA==' } },
   transcriptionResponse = { statusCode: 200, json: { text: 'Áudio transcrito com sucesso' } },
+  textSendStatus = 201,
 } = {}) {
   const instances = [
     record({ id: 'leandro-instance', user_id: 'leandro', organization_id: 'company-1', instance_name: 'session-leandro', status: 'connected' }),
@@ -308,16 +311,32 @@ function webhookHarness({
   const logs = []
   const consoleLogs = []
   const saves = []
-  const collections = { whatsapp_instances: instances, whatsapp_contacts: contacts, whatsapp_messages: messages }
+  const usage = []
+  const deliveryEvents = []
+  const collections = {
+    whatsapp_instances: instances,
+    whatsapp_contacts: contacts,
+    whatsapp_messages: messages,
+    ai_agents: [
+      record({ id: 'test-agent', user_id: 'richard', organization_id: 'company-1', instance_id: 'richard-instance', active: true, provider: 'openai', system_prompt: 'Atenda em português.' }),
+    ],
+    ai_reply_usage: usage,
+  }
   let route
+  let respond
   let sequence = 0
   class TestFormData {
     constructor() { this.values = [] }
     append(name, value) { this.values.push([name, value]) }
   }
-  vm.runInNewContext(webhookSource, {
-    routerAdd: (_method, _path, handler) => { route = handler },
+  const context = vm.createContext({
+    routerAdd: (_method, path, handler) => {
+      if (path === '/backend/v1/webhook/evolution') route = handler
+    },
+    onRecordAfterCreateSuccess: (handler) => { respond = handler },
+    $apis: { requireAuth: () => 'auth-middleware' },
     console: {
+      log: (message) => consoleLogs.push(['info', message]),
       warn: (message) => consoleLogs.push(['warn', message]),
       error: (message) => consoleLogs.push(['error', message]),
     },
@@ -339,6 +358,11 @@ function webhookHarness({
       OPENAI_TRANSCRIPTION_MODEL: 'gpt-transcribe',
     })[name] },
     $app: {
+      findRecordById(collection, id) {
+        const selected = collections[collection]?.find((row) => row.id === id)
+        if (!selected) throw new Error('Record not found')
+        return selected
+      },
       findFirstRecordByData(collection, field, value) {
         const selected = collections[collection]?.find((row) => row.getString(field) === String(value))
         if (!selected) throw new Error('Record not found')
@@ -353,12 +377,18 @@ function webhookHarness({
         return selected
       },
       findCollectionByNameOrId: (name) => ({ name }),
+      save(row) {
+        assert.equal(row.values.collection, 'ai_reply_usage')
+        usage.push(row)
+        deliveryEvents.push('token registrado')
+      },
       saveNoValidate(row) {
         saves.push(row.id)
         const list = collections[row.values.collection]
         if (list && !list.some((existing) => existing.id === row.id)) list.push(row)
       },
       logger: () => ({
+        info: (...args) => logs.push(args),
         error: (...args) => logs.push(args),
         warn: (...args) => logs.push(args),
       }),
@@ -372,10 +402,31 @@ function webhookHarness({
         if (request.url === 'https://api.openai.com/v1/audio/transcriptions') {
           return transcriptionResponse
         }
+        if (request.url === 'https://httpbin.org/delay/7') return { statusCode: 200 }
+        if (request.url === 'https://api.openai.com/v1/responses') {
+          return {
+            statusCode: 200,
+            json: {
+              output: [{
+                type: 'message',
+                content: [
+                  { type: 'output_text', text: 'Posso ajudar.' },
+                  { type: 'output_text', text: 'Qual serviço você procura?' },
+                ],
+              }],
+            },
+          }
+        }
+        if (request.url === apiUrl + '/message/sendText/session-richard') {
+          if (textSendStatus === 201) deliveryEvents.push('envio aceito')
+          return { statusCode: textSendStatus, json: { key: { id: 'ai-reply-id' } } }
+        }
         throw new Error('Chamada HTTP inesperada')
       },
     },
   })
+  vm.runInContext(webhookSource, context)
+  vm.runInContext(aiSource, context)
   const emit = (instance, { event = 'messages.upsert', messageId = 'same-upstream-id', text = 'Teste isolado', data, header = secret } = {}) => route({
     request: { header: { get: () => header } },
     requestInfo: () => ({ body: {
@@ -384,7 +435,7 @@ function webhookHarness({
     } }),
     json: (status, body) => ({ status, body }),
   })
-  return { emit, instances, contacts, messages, httpCalls, saves, logs, consoleLogs }
+  return { emit, respond, instances, contacts, messages, httpCalls, saves, logs, consoleLogs, usage, deliveryEvents }
 }
 
 test('mesmo contato e mesmo message_id em duas sessões geram históricos independentes', () => {
@@ -464,8 +515,65 @@ test('webhook baixa, transcreve e protege o áudio antes de acionar a IA', () =>
   assert.equal(message.getString('type'), 'audio')
   assert.equal(message.getString('body'), 'Áudio transcrito com sucesso')
   assert.deepEqual(message.values.media_file, { name: 'audio.ogg', size: 4 })
-  assert.deepEqual(h.consoleLogs, [])
+  const requestId = 'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24)
+  assert.deepEqual(h.consoleLogs, [[
+    'info', `Evolution inbound message saved request_id=${requestId} stage=message_save`,
+  ]])
+  assert.deepEqual(h.logs, [[
+    'Evolution inbound message saved', 'request_id', requestId, 'stage', 'message_save',
+  ]])
+  assert.equal(h.emit('session-richard', audioEvent).body.duplicate, true)
+  assert.equal(h.consoleLogs.length, 1)
 })
+
+for (const textSendStatus of [201, 503]) {
+  test(`áudio do webhook chega à IA e o consumo respeita o retorno HTTP ${textSendStatus} do envio`, async () => {
+    const h = webhookHarness({ textSendStatus })
+
+    assert.equal(h.emit('session-richard', audioEvent).status, 200)
+    const [incoming] = h.messages
+    assert.ok(incoming)
+    assert.equal(incoming.getString('type'), 'audio')
+    assert.equal(h.usage.length, 0)
+    await h.respond({ record: incoming, next() {} })
+
+    assert.deepEqual(h.httpCalls.map(({ url }) => url), [
+      apiUrl + '/chat/getBase64FromMediaMessage/session-richard',
+      'https://api.openai.com/v1/audio/transcriptions',
+      'https://httpbin.org/delay/7',
+      'https://api.openai.com/v1/responses',
+      apiUrl + '/message/sendText/session-richard',
+    ])
+    assert.deepEqual(JSON.parse(h.httpCalls[3].body).input, [
+      { role: 'user', content: 'Áudio transcrito com sucesso' },
+    ])
+    const reply = 'Posso ajudar.\nQual serviço você procura?'
+    assert.equal(JSON.parse(h.httpCalls[4].body).text, reply)
+
+    if (textSendStatus === 201) {
+      assert.deepEqual(h.deliveryEvents, ['envio aceito', 'token registrado'])
+      assert.equal(h.usage.length, 1)
+      assert.equal(h.usage[0].getString('instance_id'), incoming.getString('instance_id'))
+      assert.equal(h.usage[0].getString('organization_id'), incoming.getString('organization_id'))
+      const [, outgoing] = h.messages
+      assert.equal(outgoing.getString('direction'), 'out')
+      assert.equal(outgoing.getString('type'), 'text')
+      assert.equal(outgoing.getString('body'), reply)
+    } else {
+      assert.deepEqual(h.deliveryEvents, [])
+      assert.equal(h.usage.length, 0)
+      assert.equal(h.messages.length, 1)
+      const requestId = h.consoleLogs[0][1].match(/request_id=(wa_[a-f0-9]{24})/)?.[1]
+      assert.ok(requestId)
+      assert.deepEqual(h.consoleLogs[1], [
+        'error', `Evolution send failed request_id=${requestId} stage=evolution_text_send status=503`,
+      ])
+    }
+
+    assert.equal(h.emit('session-richard', audioEvent).body.duplicate, true)
+    assert.equal(h.httpCalls.length, 5)
+  })
+}
 
 test('falha ao baixar a mídia registra o HTTP e omite a resposta privada da Evolution', () => {
   const h = webhookHarness({
@@ -475,7 +583,7 @@ test('falha ao baixar a mídia registra o HTTP e omite a resposta privada da Evo
   assert.equal(h.emit('session-richard', audioEvent).status, 200)
   assert.equal(h.httpCalls.length, 1)
   assert.equal(h.messages[0].getString('type'), 'audio')
-  assert.deepEqual(h.logs, [[
+  assert.deepEqual(h.logs.filter(([event]) => event !== 'Evolution inbound message saved'), [[
     'Evolution media download failed', 'request_id',
     'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
     'status', 502,
@@ -490,12 +598,12 @@ test('falha na transcrição mantém o áudio original e registra a etapa sem o 
   assert.equal(h.emit('session-richard', audioEvent).status, 200)
   assert.equal(h.messages[0].getString('body'), '')
   assert.deepEqual(h.messages[0].values.media_file, { name: 'audio.ogg', size: 4 })
-  assert.deepEqual(h.logs, [[
+  assert.deepEqual(h.logs.filter(([event]) => event !== 'Evolution inbound message saved'), [[
     'Audio transcription returned no text', 'request_id',
     'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24),
     'status', 429,
   ]])
-  assert.deepEqual(h.consoleLogs, [[
+  assert.deepEqual(h.consoleLogs.filter(([level]) => level !== 'info'), [[
     'warn', `Audio transcription returned no text request_id=${h.logs[0][2]} stage=transcription`,
   ]])
 })

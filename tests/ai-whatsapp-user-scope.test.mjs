@@ -35,11 +35,13 @@ async function execute({
   messageType = 'text',
   agentConfiguration = {},
   openAiKey = 'server-fixture-key',
+  completionStatus = 200,
   textSendError,
   textSendStatus = 201,
   replyParts = ['Resposta isolada'],
   attempts = 1,
   mirrorFails = false,
+  assumeDuring,
 } = {}) {
   const current = record({
     id: 'incoming-richard', direction: 'in', user_id: messageUser,
@@ -99,7 +101,7 @@ async function execute({
     },
     $app: {
       findRecordById(collection, id) {
-        if (collection === 'whatsapp_contacts' && id === contact.id) return contact
+        if (collection === 'whatsapp_contacts' && id === contact.id) return record({ ...contact.values })
         if (collection === 'whatsapp_instances' && id === session.id) return session
         throw new Error('Record not found')
       },
@@ -124,6 +126,7 @@ async function execute({
       },
       saveNoValidate(row) {
         if (mirrorFails && row.collection === 'whatsapp_messages') throw new Error('espelho duplicado')
+        if (row.id === contact.id) Object.assign(contact.values, row.values)
         saves.push({ ...row.values })
       },
       logger: () => ({
@@ -136,10 +139,14 @@ async function execute({
       send(request) {
         const call = JSON.parse(JSON.stringify(request))
         calls.push(call)
+        if (call.url === assumeDuring) {
+          contact.set('agent_paused', true)
+          contact.set('human_assumed_by', 'atendente-teste')
+        }
         if (call.url === 'https://httpbin.org/delay/7') return { statusCode: 200 }
         if (call.url === 'https://api.openai.com/v1/responses') {
           return {
-            statusCode: 200,
+            statusCode: completionStatus,
             json: {
               output: [
                 {
@@ -162,7 +169,7 @@ async function execute({
   for (let i = 0; i < attempts; i++) {
     await handler({ record: current, next: () => { nextCount++ } })
   }
-  return { calls, queries, saves, usage, deliveryEvents, nextCount, logs, consoleLogs }
+  return { calls, queries, saves, usage, deliveryEvents, nextCount, logs, consoleLogs, contact: contact.values }
 }
 
 for (const [description, fixture] of [
@@ -296,6 +303,34 @@ test('transferência humana pausa a conversa e avisa a equipe sem chamar o prove
   assert.equal(result.nextCount, 1)
 })
 
+for (const [name, assumeDuring] of [
+  ['na espera entre mensagens', 'https://httpbin.org/delay/7'],
+  ['durante a geração', 'https://api.openai.com/v1/responses'],
+]) {
+  test(`atendimento assumido ${name} interrompe a resposta automática`, async () => {
+    const result = await execute({ assumeDuring })
+
+    const expectedCalls = ['https://httpbin.org/delay/7']
+    if (assumeDuring !== expectedCalls[0]) expectedCalls.push(assumeDuring)
+    assert.deepEqual(result.calls.map(({ url }) => url), expectedCalls)
+    assert.equal(result.usage.length, 0)
+    assert.equal(result.saves.length, 0)
+    assert.equal(result.contact.agent_paused, true)
+    assert.equal(result.nextCount, 1)
+  })
+}
+
+test('entrega já iniciada registra o envio e conserva a atribuição humana mais recente', async () => {
+  const result = await execute({
+    assumeDuring: 'https://evolution.example.test/message/sendText/session-richard',
+  })
+
+  assert.deepEqual(result.deliveryEvents, ['envio aceito', 'token registrado'])
+  assert.equal(result.contact.human_assumed_by, 'atendente-teste')
+  assert.equal(result.contact.agent_paused, true)
+  assert.equal(result.contact.last_message, 'Resposta isolada')
+})
+
 test('uma rodada com duas partes registra um token somente após o envio aceito', async () => {
   const result = await execute({ replyParts: ['Primeira parte', 'Segunda parte'] })
 
@@ -323,5 +358,17 @@ test('envio recusado pela Evolution não consome token', async () => {
   assert.deepEqual(result.deliveryEvents, [])
   assert.equal(result.usage.length, 0)
   assert.equal(result.saves.length, 0)
+  const requestId = 'wa_' + createHash('sha256').update('richard-instance:audio-upstream-id').digest('hex').slice(0, 24)
+  assert.deepEqual(result.consoleLogs, [[
+    'error', `Evolution send failed request_id=${requestId} stage=evolution_text_send status=503`,
+  ]])
+})
+
+test('falha HTTP do provedor registra a etapa de geração e interrompe o envio', async () => {
+  const result = await execute({ completionStatus: 429 })
+
+  assert.equal(result.usage.length, 0)
+  assert.equal(result.calls.some((call) => call.url.includes('/message/sendText/')), false)
+  assert.match(result.consoleLogs[0][1], /stage=completion_request status=429$/)
 })
 
